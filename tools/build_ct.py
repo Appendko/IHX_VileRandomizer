@@ -99,6 +99,7 @@ def build() -> str:
     entries = (toggle(1, "-- press CTRL-A to start --", hotkey=(17, 65))
                + toggle(2, "Refill sub-tanks at stage select")
                + toggle(3, "Keep HP full (testing)")
+               + toggle(4, "Give items that need Quick Homesick (at stage select)")
                + group)
     lua = LUA.read_text(encoding="utf-8")
     return f"""<?xml version="1.0" encoding="utf-8"?>

@@ -36,6 +36,15 @@
 </AssemblerScript>
     </CheatEntry>
     <CheatEntry>
+      <ID>4</ID>
+      <Description>"Give items that need Quick Homesick (at stage select)"</Description>
+      <VariableType>Auto Assembler Script</VariableType>
+      <AssemblerScript>[ENABLE]
+// toggle only; the table's Lua script does the work
+[DISABLE]
+</AssemblerScript>
+    </CheatEntry>
+    <CheatEntry>
       <ID>10</ID>
       <Description>"Monitor (values from the game; needs PPSSPP attached)"</Description>
       <Options moHideChildren="0"/>
@@ -192,10 +201,12 @@ local A = {                  -- PSP addresses
   STATE        = 0x08A271D0, -- u8 game state
   LIVES        = 0x08A271AB, -- u8
   TANKS        = 0x08A271AC, -- u8 x4 sub-tanks, save copy (0xFF = not owned, 0x20 = full)
+  LIFEUPS      = 0x08A271B4, -- u8, one bit per stage's life-up (Spark Mandrill = 0x80)
+  TANK_BITS    = 0x08A271B5, -- u8, one bit per sub-tank (Boomerang Kuwanger = 0x08)
   SAVE_LOADOUT = 0x08A271B7, -- u8 x3 arm/shoulder/leg, save copy (read at stage start/respawn)
   HP           = 0x08A3262C, -- u32
   RT_LOADOUT   = 0x08A3267A, -- u8 x3, runtime copy (read live)
-  HP_MAX       = 0x08A3267E, -- u8, 16 + 2 per life-up
+  HP_MAX       = 0x08A3267F, -- u8, 16 + 2 per life-up (0x08A3267E = byte copy of HP)
   ENERGY_MAX   = 0x08A32680, -- u8
   HUD_EN_LEN   = 0x08A31D82, -- u16 HUD energy bar length (drawing only)
 }
@@ -228,6 +239,7 @@ local al = getAddressList()
 local rec_main  = al.getMemoryRecordByID(1)   -- randomizer (Ctrl+A)
 local rec_tanks = al.getMemoryRecordByID(2)   -- sub-tank refill
 local rec_hp    = al.getMemoryRecordByID(3)   -- keep HP full
+local rec_give  = al.getMemoryRecordByID(4)   -- give the items that need Quick Homesick
 
 ---------------------------------------------------------------- PPSSPP connection
 local hwnd, base, pid = nil, nil, nil   -- base = host address of PSP address 0
@@ -355,6 +367,25 @@ local function tanks_step()
   if changed then wr(A.TANKS, full) end
 end
 
+-- Spark Mandrill life-up and Boomerang Kuwanger sub-tank both need Quick Homesick (shoulder #11).
+-- Given out of a stage only, each at most once. The game applies the life-up at the next stage start.
+local SPARK_LIFEUP, KUWANGER_TANK = 0x80, 0x08
+local function give_step()
+  if tracker.in_stage then return end
+  local life = rd8(A.LIFEUPS)
+  if life and life &amp; SPARK_LIFEUP == 0 then wr(A.LIFEUPS, { life | SPARK_LIFEUP }) end
+  local bits, t = rd8(A.TANK_BITS), rd(A.TANKS, 4)
+  if bits and t and bits &amp; KUWANGER_TANK == 0 then
+    for i = 1, 4 do
+      if t[i] == NOT_OWNED then
+        t[i] = TANK_FULL
+        wr(A.TANKS, t); wr(A.TANK_BITS, { bits | KUWANGER_TANK })
+        break
+      end
+    end
+  end
+end
+
 local function hp_step(st)
   if st ~= ST_PLAY then return end
   local hp, hp_max = readInteger(base + A.HP), rd8(A.HP_MAX)   -- never above the HP max
@@ -404,7 +435,7 @@ local timer = createTimer(nil, false)
 timer.Interval = 50
 local last_tick, stream_due = nil, 0
 
-local function any_active() return rec_main.Active or rec_tanks.Active or rec_hp.Active end
+local function any_active() return rec_main.Active or rec_tanks.Active or rec_hp.Active or rec_give.Active end
 
 local function tick()
   local now = getTickCount()
@@ -420,6 +451,7 @@ local function tick()
       if rec_main.Active then randomizer_step(st, dt) end
       if rec_tanks.Active then tanks_step() end
       if rec_hp.Active then hp_step(st) end
+      if rec_give.Active then give_step() end
     end
   end
 
@@ -458,7 +490,7 @@ rec_main.OnDeactivate = function(mr, before)
   return true
 end
 
-for _, r in ipairs({ rec_tanks, rec_hp }) do
+for _, r in ipairs({ rec_tanks, rec_hp, rec_give }) do
   r.OnActivate = function(mr, before) if not before then update_timer() end return true end
   r.OnDeactivate = function(mr, before) if not before then update_timer() end return true end
 end

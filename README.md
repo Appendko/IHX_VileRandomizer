@@ -23,6 +23,9 @@ game ID and refuses to write to anything else.
 - Keeps the weapon-energy max at 32. All 3 weapons share one energy pool, and heavy weapons
   (Necro Burst costs about 30) can't fire on a new save otherwise.
 - Optional: refill all owned sub-tanks at every stage select (after a game over or a stage clear).
+- Optional: give the two items that need **Quick Homesick**, which a random loadout rarely has
+  when you get there: the Spark Mandrill life-up and the Boomerang Kuwanger sub-tank. They are
+  given at stage select, once each.
 
 ## Quick start (Cheat Engine)
 
@@ -35,6 +38,7 @@ game ID and refuses to write to anything else.
 4. Press **Ctrl+A** (or tick `-- press CTRL-A to start --`). The entry shows the countdown and
    the current weapons.
    - *Refill sub-tanks at stage select*: optional.
+   - *Give items that need Quick Homesick (at stage select)*: optional, see above.
    - *Keep HP full (testing)*: keeps HP at its max while playing.
    - The *Monitor* group shows the game values and lets you set a weapon by hand.
 
@@ -82,6 +86,7 @@ python tools/randomizer.py --interval 45
 python tools/randomizer.py --energy-max 0   # don't touch the weapon-energy max
 python tools/randomizer.py --no-stage-roll  # keep the equip-screen loadout until the first timer roll
 python tools/tank_refill.py                 # refill owned sub-tanks at every stage select
+python tools/give_items.py                  # give the Spark Mandrill life-up + Kuwanger sub-tank at stage select
 python tools/hp_lock.py                     # testing: keep HP at its max while playing
 ```
 

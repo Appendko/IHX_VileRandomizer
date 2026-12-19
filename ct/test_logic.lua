@@ -7,7 +7,7 @@ local emu_running = 1                -- WM_GET_EMULATION_STATE answer
 local tmpdir = os.getenv("TEMP") or "."
 
 local function rec(id) return { ID = id, Active = false, Description = "" } end
-local records = { [1] = rec(1), [2] = rec(2), [3] = rec(3) }
+local records = { [1] = rec(1), [2] = rec(2), [3] = rec(3), [4] = rec(4) }
 local timers = {}
 
 function getAddressList() return { getMemoryRecordByID = function(id) return records[id] end } end
@@ -63,7 +63,7 @@ local function check(cond, msg) print((cond and "PASS " or "FAIL ") .. msg); if 
 
 -- initial game: playing, loadout 0 0 0, energy max 8, tanks 06 00 00 ff, HP 32
 set8(0x08A271D0, 3); writeBytes(p(0x08A3267A), { 0, 0, 0 }); writeBytes(p(0x08A271B7), { 0, 0, 0 })
-set8(0x08A32680, 8); writeBytes(p(0x08A271AC), { 6, 0, 0, 0xFF }); writeInteger(p(0x08A3262C), 32); set8(0x08A3267E, 32)
+set8(0x08A32680, 8); writeBytes(p(0x08A271AC), { 6, 0, 0, 0xFF }); writeInteger(p(0x08A3262C), 32); set8(0x08A3267F, 32)
 
 activate(records[1]); activate(records[2])
 run(0.2)
@@ -109,10 +109,20 @@ check(hex(third) ~= hex(second), "new stage: fresh roll " .. hex(third))
 -- HP lock
 activate(records[3]); set8(0x08A271D0, 3); writeInteger(p(0x08A3262C), 10); run(0.1)
 check(readInteger(p(0x08A3262C)) == 32, "HP lock refills HP")
-set8(0x08A3267E, 16); writeInteger(p(0x08A3262C), 5); run(0.1)
+set8(0x08A3267F, 16); writeInteger(p(0x08A3262C), 5); run(0.1)
 check(readInteger(p(0x08A3262C)) == 16, "HP lock stops at HP max 16 (new run)")
 writeInteger(p(0x08A3262C), 0); run(0.1)
 check(readInteger(p(0x08A3262C)) == 0, "HP lock leaves a death alone")
+
+-- give items: nothing in a stage; at stage select: Spark life-up bit + Kuwanger sub-tank, once
+activate(records[4])
+set8(0x08A271D0, 3); writeBytes(p(0x08A271B4), { 0x02, 0x04 }); writeBytes(p(0x08A271AC), { 0x20, 0xFF, 0xFF, 0xFF }); run(1)
+check(hex(get(0x08A271B4, 2)) == "02 04" and hex(get(0x08A271AC, 4)) == "20 ff ff ff", "give items: nothing given in a stage")
+set8(0x08A271D0, 12); run(3)
+check(hex(get(0x08A271B4, 2)) == "82 0c", "give items: Spark life-up + Kuwanger sub-tank bits " .. hex(get(0x08A271B4, 2)))
+check(hex(get(0x08A271AC, 4)) == "20 20 ff ff", "give items: next free sub-tank slot filled " .. hex(get(0x08A271AC, 4)))
+run(3)
+check(hex(get(0x08A271AC, 4)) == "20 20 ff ff", "give items: only once")
 
 -- stream file
 local f = io.open(tmpdir .. "\\fake\\overlay\\vile_stream.js"); local s = f and f:read("a"); if f then f:close() end

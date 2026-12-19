@@ -125,3 +125,28 @@ Memory writes (all from savestate `begin_stage_loadout_0`; reload = undo):
 | `0x08A271B4` = ff (fresh load), die → respawn | HP 32; `0x08A3267E/7F` = 20 |
 
 Conclusion: `0x08A271B4` = life-up bitmask, +2 HP max per bit, applied at stage start/respawn.
+
+## 2026-12-20 — Which bit is which item (pickups on the user's new-run savestates)
+
+| Action | Result |
+|---|---|
+| `before_lifeup_octopus`: hold right | `0x08A271B4` 00 → 08 (bit 3); HP max 16 → 18 |
+| `before_subtank_octopus_need_hold_right`: hold right | `0x08A271B5` 00 → 04 (bit 2); tank slot 0 FF → 00 (owned, empty) |
+| `before_subtank_kuwanger`: shoulder = Quick Homesick (11), stand still | It was the Kuwanger **life-up** (elevator-top spike platform): `0x08A271B4` 00 → 20 (bit 5); HP max 18 |
+| `before_lifeup_chameleon…`: user played (shoulder kept on Quick Homesick) | `0x08A271B4` 00 → 02 (bit 1) |
+| `before_lifeup_spark_need_hold_right`: user grabbed it with Quick Homesick | `0x08A271B4` 00 → 80 (bit 7); `0x08A3267F` = 18 and HUD HP bar 18 at once, `0x08A3267E` still 16 |
+
+Conclusion: life-up bits are per stage (CHA 1, OCT 3, KUW 5, MAN 7); sub-tank bits in B5 (OCT 2),
+tank slots fill in pickup order.
+
+| `before_subtank_kuwanger` (remade by the user): user grabbed it with Quick Homesick | `0x08A271B5` 04 → 0C (bit 3); tank slot 1 FF → 00 |
+| Watcher log of `0x08A3267E` during play | Dropped 13 → 10 → 9 → 6 → 3 with damage: it is a byte copy of HP, **not** HP max. HP max = `0x08A3267F`. The HP lock (fixed 01fb7c4) had read the wrong byte; fixed, retested live: HP 7 → 16 with max 16 |
+
+## 2026-12-20 — Give items (tools/give_items.py, CT entry 4)
+
+| Action | Result |
+|---|---|
+| `before_lifeup_spark…`, give_items running, in stage | Nothing written |
+| Lives 0 + HP 0 → game over → stage select (12) | Gave at once: B4 00 → 80, B5 04 → 0C, tanks 20 ff ff ff → 20 20 ff ff |
+| Enter Spark Mandrill from there | HP 18 / max (0x08A3267F) 18, HUD bar 18: the life-up applies at stage start |
+| Set the bit mid-stage with the item on screen | Item stays visible (already spawned). Whether a set bit stops it spawning at stage start: not checked yet |

@@ -23,7 +23,7 @@ Read by the stage-start code through the getter `0x088211E8(base, slot)` (sectio
 |---|---|---|---|---|
 | `0x08A271AB` | +0x03 | u8 | **Lives** left. At 0, the next death goes straight to stage select (no game-over screen seen) and lives reset to 2 | Death: 2 → 1. Wrote 0 + death → stage select, value 2 |
 | `0x08A271AC..AF` | +0x04 | u8 ×4 | **Sub-tanks** 1–4: `0xFF` = not obtained, `0x00..0x20` = fill, **`0x20` = full** (16 bars, 1 bar = 2 units). The real copy outside the pause menu (see §2 sub-tank copy) | Menu bars match `06 00 00 00` (3 bars); write `20` → full bars; using a full tank refilled HP 2 → 32. New-playthrough save: `ff ff ff ff`. Unclear: the `06` tank gave only +3 HP (4 → 7) |
-| `0x08A271B4` | +0x0C | u8 | **Life-ups** collected, one bit each (8). HP max = 16 + 2 × bits set; applied at the next stage start / respawn (player+0x35E/+0x35F = HP max copies) | New-run save (00, HP max 16): write 01 + respawn → HP max 18; write ff + respawn → 32. Cleared save: ff. Which bit = which stage: unknown |
+| `0x08A271B4` | +0x0C | u8 | **Life-ups** collected, one bit each (8). HP max = 16 + 2 × bits set; applied at the next stage start / respawn (HP max = player+0x35F) | New-run save (00, HP max 16): write 01 + respawn → HP max 18; write ff + respawn → 32. Cleared save: ff. Which bit = which stage: unknown Bits by stage (picked up in game, 2026-12-20): **bit 1 = Sting Chameleon, bit 3 = Launch Octopus, bit 5 = Boomerang Kuwanger, bit 7 = Spark Mandrill**; bits 0/2/4/6 = the other four (not mapped). A pickup sets the bit and raises 0x08A3267F (HP max) and the HUD bar at once |
 | `0x08A271B7` | +0x0F | u8 | **Arm** weapon, save/menu copy, 0–14 in wiki order (docs/vava_weapons.md) | Equip-screen screenshots: loadout 0 = 0 (Cherry Blast), loadout 1 = 6 (Popcorn Demon) |
 | `0x08A271B8` | +0x10 | u8 | **Shoulder** weapon, save copy | 0 (Front Runner) / 12 (Parasite Sword) |
 | `0x08A271B9` | +0x11 | u8 | **Leg** weapon, save copy | 0 (Bumpity Boom) / 14 (Burning Drive) |
@@ -56,7 +56,7 @@ Values are *cleared save* / *new-playthrough save* unless stated.
 | `0x08A271A8` | +0x00 | `01` / `00` | Save-wide flag (Vile Mode cleared?) |
 | `0x08A271AA` | +0x02 | `03` / `00` | Unknown (difficulty? clear count?) |
 | `0x08A271B0` | +0x08 | `ff` / `00` | **Bosses defeated** bitmask (8 bosses → 0xFF)? |
-| `0x08A271B5`, `0x08A271B6` | +0x0D, +0x0E | `0f 06` / `00 00` | B5: sub-tank collected bits (4 tanks → 0x0F)? B6: extras (Frozen Castle + Speed Devil = bits 1, 2)? |
+| `0x08A271B5`, `0x08A271B6` | +0x0D, +0x0E | `0f 06` / `00 00` | B5: **sub-tank collected bits** (confirmed: Launch Octopus sub-tank = bit 2 `0x04`, Boomerang Kuwanger sub-tank = bit 3 `0x08`; the pickup also turned sub-tank slot 0 from FF to 00, so slots fill in pickup order). B6: extras (Frozen Castle + Speed Devil = bits 1, 2)? |
 | `0x08A271BB` | +0x13 | `0b` / `00` | Unknown (count of something? 11) |
 | `0x08A271C1..C7` | +0x19 | contains floats `-20.0`, `10.0`; varies | Checkpoint / camera position? (the player object also has −20, 10 at +0x2C/+0x30) |
 | `0x08A271CC`, `0x08A271CD` | +0x24, +0x25 | `00 00` / `01`, `02`, `02 00` | Checkpoint index or stage section? |
@@ -94,7 +94,8 @@ runtime copy during play.
 | `0x08A32389` | +0x69 | u8, checked before the energy refill | Refill-enabled flag? |
 | `0x08A32474..88` | +0x154..+0x168 | f32 6, 20, 16, 4, 4 | Unknown |
 | `0x08A32640`, `0x08A32645` | +0x320, +0x325 | f32 / u8 cleared by code just before the refill block | Unknown |
-| `0x08A3267E`, `0x08A3267F` | +0x35E, +0x35F | `0x20` cleared save, `0x10` new run | **HP max** copies, set from the life-up bits at stage start/respawn (confirmed 0x10 → 0x12 → 0x20); which one the game reads is not checked |
+| `0x08A3267E` | +0x35E | u8 | **Byte copy of the current HP** (follows HP: 13 → 10 → 9 … on damage; a write of HP 9 to 0x08A3262C made it 9). Earlier taken for an HP max copy because it equals HP max at full HP | Log during play, 2026-12-20 |
+| `0x08A3267F` | +0x35F | u8 | **HP max** (16 + 2 per life-up; 0x10 new run, 0x20 cleared save). Set from the life-up bits at stage start/respawn, and raised at once by a life-up pickup | Life-up tests 0x10 → 0x12 → 0x20; HP lock test |
 | `0x08A32681` | +0x361 | `06` in both loadouts | Unknown |
 | `0x08A326B6..C6` | +0x396..+0x3A6 | bytes cleared by code before the refill block | Unknown state flags |
 | `0x08A326E8` | +0x3C8 | f32, compared right after the refill | A timer |

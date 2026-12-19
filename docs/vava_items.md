@@ -9,8 +9,12 @@ Sources (read 2026-12-20; not checked in game yet):
   — agrees with mmhp on all four sub-tanks.
 - The Fandom pages (List of Heart Tank locations, Sub Tank) could not be fetched (HTTP 402).
 
-Memory: life-ups = bits of `0x08A271B4`; sub-tanks = `0x08A271AC..AF` (+ probably bits of
-`0x08A271B5`). Which bit belongs to which stage is **not known yet** (docs/memory_map.md).
+Memory (confirmed by picking items up, 2026-12-20):
+- Life-ups = bits of `0x08A271B4`: Chameleon = bit 1 (`0x02`), Octopus = bit 3 (`0x08`),
+  Kuwanger = bit 5 (`0x20`), **Spark Mandrill = bit 7 (`0x80`)**. Others not mapped.
+- Sub-tanks = bits of `0x08A271B5` + the 4 tank slots `0x08A271AC..AF` (filled in pickup order):
+  Octopus = bit 2 (`0x04`), **Kuwanger = bit 3 (`0x08`)**.
+- Kuwanger's elevator-top spike platform (the savestate) holds the Kuwanger *life-up*.
 
 ## Needs a randomized weapon (the problem)
 

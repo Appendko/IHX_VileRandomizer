@@ -4,7 +4,7 @@ Writes player HP (0x08A3262C) back to the target whenever it is lower, only whil
 state (0x08A271D0) is 3 = playing. Never writes while dying, respawning, paused, in READY or
 in menus, so pit/instant deaths still happen normally. Can run next to tools/randomizer.py.
 
-The target never exceeds the current HP max (0x08A3267E: 16 + 2 per life-up), so a new
+The target never exceeds the current HP max (0x08A3267F: 16 + 2 per life-up), so a new
 run without life-ups is kept at 16, not pushed above its bar.
 
 Usage:
@@ -25,7 +25,7 @@ from game_state import STATE, ST_PLAY  # noqa: E402
 from randomizer import check_game  # noqa: E402
 
 HP = 0x08A3262C      # u32 player HP
-HP_MAX = 0x08A3267E  # u8 HP max (16 + 2 per life-up, 32 with all 8)
+HP_MAX = 0x08A3267F  # u8 HP max (16 + 2 per life-up). 0x08A3267E is a byte copy of the current HP
 
 
 def main(argv: list[str]) -> int:
