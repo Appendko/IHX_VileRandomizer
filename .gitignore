@@ -1,0 +1,13 @@
+# emulator, ROM, savestates (large / copyrighted)
+emu/
+# RAM dumps
+snapshots/
+# runtime overlay state file (written by the randomizer)
+overlay/*_stream.js
+# local tooling
+.claude/
+__pycache__/
+*.pyc
+
+# third-party reference material (wiki pages, sprites)
+ref/

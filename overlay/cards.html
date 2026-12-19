@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>MHX Vile Randomizer — weapon cards</title>
+<!--
+  OBS: Browser Source, "Local file" = this file. Suggested size 1000 x 260 (scale freely in OBS).
+  Shows a card (gameplay picture + icon + name) for each slot whose weapon just changed,
+  then fades them out. Reads the same vile_stream.js as overlay.html.
+  URL options (combine with &):
+    ?hold=5        seconds a card stays visible (default 5)
+    ?mode=always   keep all three cards visible instead of popping up
+    ?lang=ja|zh    names in Japanese / Chinese (default: browser language, fallback English)
+    ?lang=type     descriptive labels, e.g. "Laser + Wind" (overlay/weapons.type.js)
+    ?needs=0       hide the small icons of the bosses each weapon needs (needs.js, elements/)
+  Pictures: pics/<slot>_<NN>.webp; credits in CREDITS.md.
+-->
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  background: transparent;
+  font-family: 'Segoe UI', 'Helvetica Neue', 'Yu Gothic UI', 'Microsoft JhengHei UI', system-ui, sans-serif;
+  overflow: hidden;
+}
+
+.row {
+  display: flex;
+  gap: 20px;
+  padding: 10px;
+}
+
+.card {
+  width: 320px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #160f23;
+  border: 2px solid #6a28c0;
+  box-shadow: 0 4px 14px rgba(0,0,0,0.6);
+  opacity: 0;
+  transform: translateY(24px) scale(0.96);
+  transition: opacity 0.35s ease, transform 0.35s ease;
+}
+.card.show {
+  opacity: 1;
+  transform: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .card { transition: opacity 0.2s linear; transform: none; }
+}
+
+.pic {
+  width: 100%;
+  height: 200px;
+  background: #0b0712;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.pic img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.label {
+  display: flex;
+  align-items: center;
+  height: 44px;
+  padding: 0 10px;
+  background: linear-gradient(90deg, #4a1a8c 0%, #6a28c0 100%);
+}
+.label .icon {
+  height: 33px;          /* 15x11 sprite, 3x */
+  width: auto;
+  image-rendering: pixelated;
+  margin-right: 8px;
+  flex-shrink: 0;
+}
+.pic { position: relative; }
+.needs {                      /* bosses the weapon needs, over the picture's top-right corner */
+  position: absolute; top: 6px; right: 6px;
+  display: flex; gap: 4px;
+}
+.needs img {
+  width: 40px; height: 40px;
+  image-rendering: pixelated;
+  filter: drop-shadow(0 2px 4px rgba(0,0,0,0.9));
+}
+.label .slot {
+  font-size: 13px;
+  font-weight: 600;
+  color: #cdb6ff;
+  margin-right: 8px;
+  flex-shrink: 0;
+  letter-spacing: 0.04em;
+}
+.label .name {
+  font-size: 18px;
+  font-weight: 700;
+  color: #f2e9ff;
+  text-shadow: 0 1px 4px rgba(0,0,0,0.9);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+</style>
+</head>
+<body>
+<div class="row" id="row"></div>
+
+<script src="needs.js"></script>
+<script>
+var SLOTS = ['arm', 'shoulder', 'leg'];
+var params = new URLSearchParams(location.search);
+var HOLD_MS = Math.max(1, parseFloat(params.get('hold')) || 5) * 1000;
+var ALWAYS = params.get('mode') === 'always';
+var SHOW_NEEDS = params.get('needs') !== '0';
+
+var state = { active: false };
+var scriptVer = 0;
+var shown = [null, null, null];   // weapon index currently on each card
+var hideTimers = [0, 0, 0];
+var cards = [];
+
+function pad2(n) { return (n < 10 ? '0' : '') + n; }
+
+function buildCards() {
+  var row = document.getElementById('row');
+  for (var i = 0; i < 3; i++) {
+    var c = document.createElement('div');
+    c.className = 'card';
+    c.innerHTML =
+      '<div class="pic"><img alt=""><div class="needs"></div></div>' +
+      '<div class="label"><img class="icon" alt=""><span class="slot"></span><span class="name"></span></div>';
+    c.querySelector('.slot').textContent = (weaponNames.slots || SLOTS)[i];
+    row.appendChild(c);
+    cards.push(c);
+  }
+}
+
+function fill(slot, idx) {
+  var c = cards[slot];
+  var file = SLOTS[slot] + '_' + pad2(idx) + '.webp';
+  c.querySelector('.pic > img').src = 'pics/' + file;
+  c.querySelector('.icon').src = 'icons/' + file;
+  c.querySelector('.name').textContent = (weaponNames[SLOTS[slot]] || [])[idx] || '—';
+  var box = c.querySelector('.needs');
+  box.innerHTML = '';
+  var needs = SHOW_NEEDS && window.weaponNeeds && (weaponNeeds[SLOTS[slot]] || [])[idx];
+  (needs || []).forEach(function(boss) {
+    var e = document.createElement('img');
+    e.src = 'elements/' + boss + '.webp';
+    e.alt = boss;
+    e.onerror = function() { e.style.display = 'none'; };
+    box.appendChild(e);
+  });
+}
+
+function show(slot) {
+  cards[slot].classList.add('show');
+  clearTimeout(hideTimers[slot]);
+  if (!ALWAYS) {
+    hideTimers[slot] = setTimeout(function() { cards[slot].classList.remove('show'); }, HOLD_MS);
+  }
+}
+
+function hideAll() {
+  for (var i = 0; i < 3; i++) {
+    clearTimeout(hideTimers[i]);
+    cards[i].classList.remove('show');
+  }
+}
+
+function update() {
+  if (!state.active || !state.icon) {
+    hideAll();
+    shown = [null, null, null];
+    return;
+  }
+  for (var i = 0; i < 3; i++) {
+    var idx = state.icon[i];
+    if (idx === null || idx === undefined) continue;
+    if (idx !== shown[i]) {
+      fill(i, idx);
+      shown[i] = idx;
+      show(i);
+    }
+  }
+}
+
+function reloadState() {
+  window.rmState = undefined;
+  var s = document.createElement('script');
+  s.src = 'vile_stream.js?v=' + (++scriptVer);
+  s.onload = function() {
+    if (window.rmState !== undefined) { state = window.rmState; update(); }
+    s.parentNode && s.parentNode.removeChild(s);
+  };
+  s.onerror = function() { s.parentNode && s.parentNode.removeChild(s); };
+  document.head.appendChild(s);
+}
+
+function start() {
+  buildCards();
+  setInterval(reloadState, 200);
+  reloadState();
+}
+
+function getLang() {
+  var p = params.get('lang');
+  if (p) return p.toLowerCase();
+  return (navigator.language || '').split('-')[0].toLowerCase() || 'en';
+}
+
+function loadScript(src, onload, onerror) {
+  var s = document.createElement('script');
+  s.src = src;
+  s.onload = onload;
+  s.onerror = onerror;
+  document.head.appendChild(s);
+}
+
+var lang = getLang();
+if (lang === 'en') {
+  loadScript('weapons.js', start, start);
+} else {
+  loadScript('weapons.' + lang + '.js', start, function() {
+    loadScript('weapons.js', start, start);
+  });
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,145 @@
+# Memory Map — Rockman X: Irregular Hunter X, ULJM05043 v1.02 (PPSSPP v2.0.1)
+
+Everything found so far, used or not. All addresses are **PSP addresses** (0x08xxxxxx); tools
+read them through the PPSSPP debugger (docs/ppsspp_api.md). Data addresses are static (the
+same in every savestate checked). "Confirmed" = tested by writing/observing; "TODO" = seen but
+not understood. Experiment details: docs/findings.md.
+
+Savestates used (user-made, in `emu/PPSSPP_201/memstick/PSP/PPSSPP_STATE`) come from **two
+different saves**:
+- *cleared save* (Vile Mode cleared, cost limit `∞`): `the_equip_screen_0/1`, `begin_stage_loadout_0/1`,
+  `mid_stage_only_a_little_energy_in_subtank`.
+- *new-playthrough save*: `mid_stage`, `boss_fight_one_hit_left` (intro highway, boss X), `ride armor`.
+
+---
+
+## 1. Save / progress struct (base `0x08A271A8`)
+
+Read by the stage-start code through the getter `0x088211E8(base, slot)` (section 5).
+
+### Confirmed
+
+| Address | Offset | Type | Meaning | How verified |
+|---|---|---|---|---|
+| `0x08A271AB` | +0x03 | u8 | **Lives** left. At 0, the next death goes straight to stage select (no game-over screen seen) and lives reset to 2 | Death: 2 → 1. Wrote 0 + death → stage select, value 2 |
+| `0x08A271AC..AF` | +0x04 | u8 ×4 | **Sub-tanks** 1–4: `0xFF` = not obtained, `0x00..0x20` = fill, **`0x20` = full** (16 bars, 1 bar = 2 units). The real copy outside the pause menu (see §2 sub-tank copy) | Menu bars match `06 00 00 00` (3 bars); write `20` → full bars; using a full tank refilled HP 2 → 32. New-playthrough save: `ff ff ff ff`. Unclear: the `06` tank gave only +3 HP (4 → 7) |
+| `0x08A271B4` | +0x0C | u8 | **Life-ups** collected, one bit each (8). HP max = 16 + 2 × bits set; applied at the next stage start / respawn (player+0x35E/+0x35F = HP max copies) | New-run save (00, HP max 16): write 01 + respawn → HP max 18; write ff + respawn → 32. Cleared save: ff. Which bit = which stage: unknown |
+| `0x08A271B7` | +0x0F | u8 | **Arm** weapon, save/menu copy, 0–14 in wiki order (docs/vava_weapons.md) | Equip-screen screenshots: loadout 0 = 0 (Cherry Blast), loadout 1 = 6 (Popcorn Demon) |
+| `0x08A271B8` | +0x10 | u8 | **Shoulder** weapon, save copy | 0 (Front Runner) / 12 (Parasite Sword) |
+| `0x08A271B9` | +0x11 | u8 | **Leg** weapon, save copy | 0 (Bumpity Boom) / 14 (Burning Drive) |
+| `0x08A271D0` | +0x28 | u8 | **Game state**, see the table below | Snapshots of each state + 30–50 ms polling |
+
+**Game state values (`0x08A271D0`):**
+
+| Value | Meaning | Notes |
+|---|---|---|
+| 0 | menu | Seen on the user's equip-screen savestates (probably after loading a save from the title). The equip screen reached from stage select shows 12, not 0 |
+| 2 | READY intro | Stage start and after each respawn (~2 s) |
+| 3 | playing | Also while riding the Ride Armor, and in the short scripted gaps of boss-defeat scenes |
+| 5 | paused | In-game pause menu (Start) |
+| 7 | in-stage dialogue | Text boxes, e.g. after defeating the intro boss and Zero's scene |
+| 8 | dying | From HP 0 until the fade (~4 s) |
+| 9 | between-stage cutscene | Story scene after a boss (Sigma talk); then 2 → 3 in the next stage |
+| 12 | respawn step **or** stage select / equip screen | Respawn: held ~0.05 s, then 2. Stage select / equip screen: held as long as you stay there. Tell them apart by hold time (tools/game_state.py uses ≥ 1 s) |
+
+PPSSPP's own pause (Esc menu or debugger) does **not** change this byte; detect it with
+`cpu.status` emulated time instead (docs/findings.md, 2026-12-20).
+
+### TODO: seen, not understood
+
+Values are *cleared save* / *new-playthrough save* unless stated.
+
+| Address | Offset | Values | Guess |
+|---|---|---|---|
+| `0x08A27190`, `0x08A27194` | −0x18, −0x14 | `48 6e…` / `a8 6d…`, `98…` | Differs per savestate; pointer-like halves? |
+| `0x08A271A4..A6` | −0x04 | differs per savestate | Unknown |
+| `0x08A271A8` | +0x00 | `01` / `00` | Save-wide flag (Vile Mode cleared?) |
+| `0x08A271AA` | +0x02 | `03` / `00` | Unknown (difficulty? clear count?) |
+| `0x08A271B0` | +0x08 | `ff` / `00` | **Bosses defeated** bitmask (8 bosses → 0xFF)? |
+| `0x08A271B5`, `0x08A271B6` | +0x0D, +0x0E | `0f 06` / `00 00` | B5: sub-tank collected bits (4 tanks → 0x0F)? B6: extras (Frozen Castle + Speed Devil = bits 1, 2)? |
+| `0x08A271BB` | +0x13 | `0b` / `00` | Unknown (count of something? 11) |
+| `0x08A271C1..C7` | +0x19 | contains floats `-20.0`, `10.0`; varies | Checkpoint / camera position? (the player object also has −20, 10 at +0x2C/+0x30) |
+| `0x08A271CC`, `0x08A271CD` | +0x24, +0x25 | `00 00` / `01`, `02`, `02 00` | Checkpoint index or stage section? |
+| `0x08A271D8` | +0x30 | `01` / `11`, `17` | Current stage ID? |
+| `0x08A271DD..DF`, `0x08A271F8..FC`, `0x08A27200..`, `0x08A2720C..`, `0x08A27224..2B` | | change during play | Floats (timers / positions) |
+| (cost limit) | | | What turns the loadout cost limit off (`∞` on the cleared save). **Not needed** (the randomizer bypasses the check); not searched. If ever wanted: diff the two saves at the equip screen |
+
+---
+
+## 2. Player object (base `0x08A32320`, static)
+
+### Confirmed
+
+| Address | Offset | Type | Meaning | How verified |
+|---|---|---|---|---|
+| `0x08A32262..65` | −0xBE | u8 ×4 | **Sub-tanks, pause-menu working copy.** Opening the pause menu copies save `0x08A271AC` → here; using a tank changes only this copy (used tank removed, the rest shift left); closing the menu copies it back to the save copy. Stage start does **not** touch it | Menu open: `11000000` → `20100800`; use tank 1 → `10080000`; close → save `10080000` |
+| `0x08A3262C` | +0x30C | u32 | Player **HP**, 32 = full. Writing 0 kills Vile | Write 4 → HUD bar 4; write 0 → death + respawn |
+| `0x08A3264C` | +0x32C | f32 | Current **weapon energy**, one pool for all 3 slots. Firing subtracts the cost (Necro Burst: 32 → 2.67); refill per tick = `(max/3 + 16) * dt/120`, capped at max (~14/s at max 32) | HUD code reads it; write breakpoint caught the refill code |
+| `0x08A3267A` | +0x35A | u8 | **Runtime arm weapon**, read live: a write changes the weapon fired and the HUD icon at once | All 15 values fired |
+| `0x08A3267B` | +0x35B | u8 | **Runtime shoulder weapon** | All 15 values fired |
+| `0x08A3267C` | +0x35C | u8 | **Runtime leg weapon** | All 15 values fired |
+| `0x08A32680` | +0x360 | u8 | **Weapon energy max** (refill cap). Read at stage start (0x0883A28C) | Write 12 → energy refills only to 12 |
+
+**Loadout copy rules:** stage entry (out of stage → 2, also 9 → 2) and every respawn copy
+save `0x08A271B7..B9` → runtime `0x08A3267A..7C`. Mid-stage writes to the save copy apply at the
+next respawn/stage entry; writing the save copy skips the cost check. The game never rewrites the
+runtime copy during play.
+
+### TODO: seen, not understood
+
+| Address | Offset | Observed | Guess |
+|---|---|---|---|
+| `0x08A3234C`, `0x08A32350` | +0x2C, +0x30 | f32 −20.0, 10.0 (also at +0x38/+0x3C, +0x120/+0x124) | Collision box / offsets |
+| `0x08A3237C..84` | +0x5C..+0x64 | f32 3.6, 2, 2 | Movement constants? |
+| `0x08A32389` | +0x69 | u8, checked before the energy refill | Refill-enabled flag? |
+| `0x08A32474..88` | +0x154..+0x168 | f32 6, 20, 16, 4, 4 | Unknown |
+| `0x08A32640`, `0x08A32645` | +0x320, +0x325 | f32 / u8 cleared by code just before the refill block | Unknown |
+| `0x08A3267E`, `0x08A3267F` | +0x35E, +0x35F | `0x20` cleared save, `0x10` new run | **HP max** copies, set from the life-up bits at stage start/respawn (confirmed 0x10 → 0x12 → 0x20); which one the game reads is not checked |
+| `0x08A32681` | +0x361 | `06` in both loadouts | Unknown |
+| `0x08A326B6..C6` | +0x396..+0x3A6 | bytes cleared by code before the refill block | Unknown state flags |
+| `0x08A326E8` | +0x3C8 | f32, compared right after the refill | A timer |
+| `0x08A326F4` | +0x3D4 | `1` playing / `0` READY | In-control flag? |
+
+---
+
+## 3. HUD struct (base `0x08A31D60`) — display only, don't write
+
+| Address | Offset | Type | Meaning |
+|---|---|---|---|
+| `0x08A31D63` | +0x03 | u8 | 1 playing / 0 paused (seen in a diff) |
+| `0x08A31D7C` | +0x1C | u16 | HP bar target |
+| `0x08A31D7E` | +0x1E | u16 | HP bar shown (steps +1 toward +0x1C) |
+| `0x08A31D80` | +0x20 | u16 | HP bar length (max) |
+| `0x08A31D82` | +0x22 | u16 | Energy bar length (max) — a write changes only the drawing |
+| `0x08A31D84`, `0x08A31D86` | +0x24, +0x26 | u16 | Energy shown = `trunc(energy + 0.8)`; both written only when the energy float changes |
+
+---
+
+## 4. Other addresses seen in diffs (meaning unknown)
+
+| Address | Observed |
+|---|---|
+| `0x089D0798` | 1 playing/dying, 4 paused/READY |
+| `0x08A321F0` | 0 playing, 2 paused |
+| Pause-menu data at `0x09006000..` and `0x09086000..` | many bytes change only in the pause menu (two copies 0x80000 apart: likely double-buffered display lists) |
+| `0x089E6B..`, `0x09000000..` | values change constantly while firing (graphics / particles) |
+
+---
+
+## 5. Code addresses (MIPS, for breakpoints)
+
+| Address | What |
+|---|---|
+| `0x088211E8` | Getter `loadout(save_base, slot)`; called 3× from the stage-start copy |
+| `0x0883A250..0x0883A298` | Stage start / respawn: copies the save loadout into player+0x35A..0x35C, then reads the energy max (+0x360) |
+| `0x0881E690..0x0881E6CC` | HUD: energy display `trunc(player+0x32C + 0.8)` → HUD+0x24/+0x26 |
+| `0x0881E6D8..0x0881E6FC` | HUD: HP bar steps HUD+0x1E toward HUD+0x1C (calls `0x08915EC0` with `0x089F1C60`, probably a sound) |
+| `0x088418A8..0x08841920` | Weapon energy refill (`lbu 0x360(s0)` = max; skipped when player+0x69 == 0) |
+
+---
+
+## 6. PPSSPP host side (not game memory)
+
+For the final Cheat Engine table: the PPSSPP window (class `PPSSPPWnd`) answers message
+`0xB118` with the host address of PSP memory (lParam 0/1 = low/high 32 bits); host address =
+base + PSP address. Game ID via `0xB11A`. Details: docs/ppsspp_api.md.

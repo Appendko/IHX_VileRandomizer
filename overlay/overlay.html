@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>MHX Vile Randomizer</title>
+<!--
+  OBS: Browser Source, "Local file" = this file. Suggested size 1200 x 72.
+  Language: overlay.html?lang=ja / ?lang=zh (default: browser language, fallback English).
+  ?lang=type: descriptive labels "<sub-category> + <boss element>" (e.g. "Laser + Wind").
+  Data: vile_stream.js (written by tools/randomizer.py every 200 ms):
+    window.rmState={"active":true,"icon":[arm,shoulder,leg],"interval":30000,
+                    "remaining":12345,"maximum":30000,"running":true,"state":"playing"};
+  Icons: icons/<slot>_<NN>.webp (e.g. icons/arm_06.webp). Missing icons show a placeholder badge.
+  Next to each weapon icon: small icons for the 0-2 bosses whose weapons it needs
+  (needs.js + elements/<BOSS>.webp). ?needs=0 hides them.
+-->
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  background: transparent;
+  font-family: 'Segoe UI', 'Helvetica Neue', 'Yu Gothic UI', 'Microsoft JhengHei UI', system-ui, sans-serif;
+}
+
+.bar-track {
+  position: relative;
+  height: 72px;
+  background: #160f23;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.bar-fill {
+  position: absolute;
+  top: 0; left: 0; bottom: 0;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #4a1a8c 0%, #6a28c0 55%, #7d34e0 100%);
+  will-change: width;
+  transition: filter 0.3s;
+}
+.bar-fill.frozen { filter: grayscale(0.7) brightness(0.7); }
+
+.bar-active {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  pointer-events: none;
+}
+
+.slot {
+  display: flex;
+  align-items: center;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.weapon-icon, .badge {
+  height: 50px;
+  width: 50px;
+  flex-shrink: 0;
+  margin-right: 10px;
+  filter: drop-shadow(0 1px 4px rgba(0,0,0,0.8));
+}
+.weapon-icon { width: auto; height: 44px; image-rendering: pixelated; }  /* 15x11 sprites, 4x */
+.weapon-icon.has-needs { margin-right: 4px; }
+
+/* bosses the weapon needs: up to 2 small icons stacked */
+.needs {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  margin-right: 10px;
+  flex-shrink: 0;
+}
+.needs img {
+  width: 28px; height: 28px;
+  image-rendering: pixelated;
+  filter: drop-shadow(0 1px 2px rgba(0,0,0,0.8));
+}
+
+/* placeholder until real icons exist */
+.badge {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  border: 2px solid rgba(255,255,255,0.55);
+  color: #fff;
+  font-weight: 800;
+  line-height: 1;
+  text-shadow: 0 1px 3px rgba(0,0,0,0.9);
+}
+.badge .b-slot { font-size: 13px; letter-spacing: 0.06em; opacity: 0.9; }
+.badge .b-num  { font-size: 22px; }
+.badge.sub0 { background: #b8860b; }  /* vulcan / cannon / napalm */
+.badge.sub1 { background: #2e7d32; }  /* missile / laser / ball */
+.badge.sub2 { background: #b03030; }  /* rocket punch / cutter / flamethrower */
+
+.weapon-name {
+  font-size: 22px;
+  font-weight: 700;
+  color: #efe2ff;
+  text-shadow: 0 1px 6px rgba(0,0,0,0.95);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.bar-sep {
+  width: 1px;
+  height: 30px;
+  background: rgba(220,190,255,0.18);
+  margin: 0 12px;
+  flex-shrink: 0;
+}
+
+.time-label {
+  font-size: 26px;
+  font-variant-numeric: tabular-nums;
+  color: rgb(220, 200, 255);
+  text-shadow: 0 1px 4px rgba(0,0,0,0.9);
+  white-space: nowrap;
+  flex-shrink: 0;
+  min-width: 3.2em;
+  text-align: right;
+}
+
+.bar-inactive {
+  position: absolute;
+  inset: 0;
+  display: none;
+  align-items: center;
+  padding: 0 18px;
+}
+.bar-inactive span {
+  font-size: 18px;
+  color: #3a2d52;
+  font-style: italic;
+  letter-spacing: 0.04em;
+}
+</style>
+</head>
+<body>
+<div class="bar-track">
+  <div class="bar-fill" id="barFill"></div>
+
+  <div class="bar-active" id="barActive">
+    <div class="slot" id="slot0"></div>
+    <div class="bar-sep"></div>
+    <div class="slot" id="slot1"></div>
+    <div class="bar-sep"></div>
+    <div class="slot" id="slot2"></div>
+    <div class="bar-sep"></div>
+    <span class="time-label" id="timeLabel">—</span>
+  </div>
+
+  <div class="bar-inactive" id="barInactive">
+    <span>— randomizer off —</span>
+  </div>
+</div>
+
+<script src="needs.js"></script>
+<script>
+var SLOTS = ['arm', 'shoulder', 'leg'];
+var SHOW_NEEDS = new URLSearchParams(location.search).get('needs') !== '0';
+var barFill     = document.getElementById('barFill');
+var barActive   = document.getElementById('barActive');
+var barInactive = document.getElementById('barInactive');
+var timeLabel   = document.getElementById('timeLabel');
+var slotEls     = [0, 1, 2].map(function(i) { return document.getElementById('slot' + i); });
+
+var state     = { active: false };
+var loadedAt  = 0;
+var scriptVer = 0;
+var shown     = [null, null, null];   // last rendered weapon per slot
+var missingIcon = {};                  // icon files that failed to load
+
+function reloadState() {
+  window.rmState = undefined;
+  var s = document.createElement('script');
+  s.src = 'vile_stream.js?v=' + (++scriptVer);
+  s.onload = function() {
+    if (window.rmState !== undefined) {
+      state    = window.rmState;
+      loadedAt = performance.now();
+    }
+    s.parentNode && s.parentNode.removeChild(s);
+  };
+  s.onerror = function() { s.parentNode && s.parentNode.removeChild(s); };
+  document.head.appendChild(s);
+}
+
+function pad2(n) { return (n < 10 ? '0' : '') + n; }
+
+function badge(slot, idx) {
+  var b = document.createElement('div');
+  b.className = 'badge sub' + Math.floor(idx / 5);
+  var label = (weaponNames.slots && weaponNames.slots[slot]) || SLOTS[slot];
+  b.innerHTML = '<span class="b-slot"></span><span class="b-num"></span>';
+  b.firstChild.textContent = label.charAt(0).toUpperCase();
+  b.lastChild.textContent = idx + 1;
+  return b;
+}
+
+function renderSlot(slot, idx) {
+  var el = slotEls[slot];
+  el.innerHTML = '';
+  if (idx === null || idx === undefined) return;
+  var file = 'icons/' + SLOTS[slot] + '_' + pad2(idx) + '.webp';
+  if (missingIcon[file]) {
+    el.appendChild(badge(slot, idx));
+  } else {
+    var img = document.createElement('img');
+    img.className = 'weapon-icon';
+    img.src = file;
+    img.onerror = function() {
+      missingIcon[file] = true;
+      if (img.parentNode) img.parentNode.replaceChild(badge(slot, idx), img);
+    };
+    el.appendChild(img);
+  }
+  var needs = SHOW_NEEDS && window.weaponNeeds && (weaponNeeds[SLOTS[slot]] || [])[idx];
+  if (needs && needs.length) {
+    if (el.firstChild) el.firstChild.classList.add('has-needs');
+    var col = document.createElement('div');
+    col.className = 'needs';
+    needs.forEach(function(boss) {
+      var e = document.createElement('img');
+      e.src = 'elements/' + boss + '.webp';
+      e.alt = boss;
+      e.onerror = function() { e.style.display = 'none'; };
+      col.appendChild(e);
+    });
+    el.appendChild(col);
+  }
+  var name = document.createElement('span');
+  name.className = 'weapon-name';
+  name.textContent = (weaponNames[SLOTS[slot]] || [])[idx] || '—';
+  el.appendChild(name);
+}
+
+function frame() {
+  if (!state.active) {
+    barFill.style.width       = '0';
+    barActive.style.display   = 'none';
+    barInactive.style.display = 'flex';
+    shown = [null, null, null];
+  } else {
+    var max       = state.maximum || state.interval || 30000;
+    var elapsed   = state.running === false ? 0 : performance.now() - loadedAt;
+    var remaining = Math.max(0, state.remaining - elapsed);
+
+    barFill.style.width       = (remaining / max * 100).toFixed(2) + '%';
+    barFill.className         = 'bar-fill' + (state.running === false ? ' frozen' : '');
+    barActive.style.display   = 'flex';
+    barInactive.style.display = 'none';
+
+    var icons = state.icon || [null, null, null];
+    for (var i = 0; i < 3; i++) {
+      if (icons[i] !== shown[i]) { renderSlot(i, icons[i]); shown[i] = icons[i]; }
+    }
+    timeLabel.textContent = Math.ceil(remaining / 1000) + ' s';
+  }
+  requestAnimationFrame(frame);
+}
+
+function getLang() {
+  var param = new URLSearchParams(location.search).get('lang');
+  if (param) return param.toLowerCase();
+  return (navigator.language || '').split('-')[0].toLowerCase() || 'en';
+}
+
+function loadScript(src, onload, onerror) {
+  var s = document.createElement('script');
+  s.src = src;
+  s.onload = onload;
+  s.onerror = onerror;
+  document.head.appendChild(s);
+}
+
+function start() {
+  setInterval(reloadState, 200);
+  reloadState();
+  requestAnimationFrame(frame);
+}
+
+var lang = getLang();
+if (lang === 'en') {
+  loadScript('weapons.js', start, start);
+} else {
+  loadScript('weapons.' + lang + '.js', start, function() {
+    loadScript('weapons.js', start, start);
+  });
+}
+</script>
+</body>
+</html>
