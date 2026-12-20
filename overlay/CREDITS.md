@@ -112,7 +112,7 @@ Gameplay screenshots of each weapon. Changes: shrunk to fit 480×300, converted 
 
 ## Element icons (`overlay/elements/`)
 
-Weapon icons of the eight X1 bosses (SNES *Mega Man X* menu icons), used as placeholders for the
+Weapon icons of the eight X1 bosses (SNES *Mega Man X* menu icons), used as the
 "bosses this weapon needs" markers. Changes: scaled 4× (nearest neighbour), lossless WebP,
 renamed to the boss key used in `docs/vava_weapons.md`.
 

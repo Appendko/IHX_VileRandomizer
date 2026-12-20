@@ -18,6 +18,15 @@
       </Hotkeys>
     </CheatEntry>
     <CheatEntry>
+      <ID>4</ID>
+      <Description>"Give items that need Quick Homesick (at stage select)"</Description>
+      <VariableType>Auto Assembler Script</VariableType>
+      <AssemblerScript>[ENABLE]
+// toggle only; the table's Lua script does the work
+[DISABLE]
+</AssemblerScript>
+    </CheatEntry>
+    <CheatEntry>
       <ID>2</ID>
       <Description>"Refill sub-tanks at stage select"</Description>
       <VariableType>Auto Assembler Script</VariableType>
@@ -29,15 +38,6 @@
     <CheatEntry>
       <ID>3</ID>
       <Description>"Keep HP full (testing)"</Description>
-      <VariableType>Auto Assembler Script</VariableType>
-      <AssemblerScript>[ENABLE]
-// toggle only; the table's Lua script does the work
-[DISABLE]
-</AssemblerScript>
-    </CheatEntry>
-    <CheatEntry>
-      <ID>4</ID>
-      <Description>"Give items that need Quick Homesick (at stage select)"</Description>
       <VariableType>Auto Assembler Script</VariableType>
       <AssemblerScript>[ENABLE]
 // toggle only; the table's Lua script does the work

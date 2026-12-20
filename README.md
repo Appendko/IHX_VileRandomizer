@@ -37,9 +37,10 @@ game ID and refuses to write to anything else.
    It attaches to PPSSPP by itself.
 4. Press **Ctrl+A** (or tick `-- press CTRL-A to start --`). The entry shows the countdown and
    the current weapons.
-   - *Refill sub-tanks at stage select*: optional.
-   - *Give items that need Quick Homesick (at stage select)*: optional, see above.
-   - *Keep HP full (testing)*: keeps HP at its max while playing.
+   - *Give items that need Quick Homesick (at stage select)*: recommended, see above.
+   - *Refill sub-tanks at stage select*: recommended.
+   - *Keep HP full (testing)*: for testing only, not for a real playthrough. Keeps HP at its max
+     while playing.
    - The *Monitor* group shows the game values and lets you set a weapon by hand.
 
 Settings are at the top of the table's Lua script (Table → Show Cheat Table Lua Script):

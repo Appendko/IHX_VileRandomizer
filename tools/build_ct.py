@@ -97,9 +97,10 @@ def build() -> str:
                   "<Options moHideChildren=\"0\"/>\n      <GroupHeader>1</GroupHeader>", monitor)
 
     entries = (toggle(1, "-- press CTRL-A to start --", hotkey=(17, 65))
+               # display order; the Lua script finds records by ID, not by position
+               + toggle(4, "Give items that need Quick Homesick (at stage select)")
                + toggle(2, "Refill sub-tanks at stage select")
                + toggle(3, "Keep HP full (testing)")
-               + toggle(4, "Give items that need Quick Homesick (at stage select)")
                + group)
     lua = LUA.read_text(encoding="utf-8")
     return f"""<?xml version="1.0" encoding="utf-8"?>
