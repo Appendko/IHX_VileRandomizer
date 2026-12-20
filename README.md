@@ -105,7 +105,6 @@ Other tools:
 - [docs/memory_map.md](docs/memory_map.md): every address found (loadout, energy, HP, sub-tanks, game state…)
 - [docs/findings.md](docs/findings.md): experiment log, i.e. how each address was confirmed
 - [docs/vava_weapons.md](docs/vava_weapons.md): the 45 weapons, costs and unlock rules
-- [docs/vava_items.md](docs/vava_items.md): Vile-mode item locations and what they need
 - [docs/ppsspp_api.md](docs/ppsspp_api.md): PPSSPP v2.0.1 debugger API and window messages
 
 ## Credits and license
