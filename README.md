@@ -10,7 +10,7 @@ same overlay protocol.
 
 Tested with PPSSPP v2.0.1 (64-bit) and Cheat Engine 7.7. Other game regions use different
 addresses and are **not supported yet**: the table checks the game ID and refuses to write to
-anything else. Support for the western *Mega Man Maverick Hunter X* is planned.
+anything else. Support for the US version (*Mega Man Maverick Hunter X*) is planned.
 
 ## What it does
 
