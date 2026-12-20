@@ -183,7 +183,7 @@
       </CheatEntries>
     </CheatEntry>
   </CheatEntries>
-  <LuaScript>--[[ MHX Vile Weapon Randomizer — Cheat Engine table script
+  <LuaScript>--[[ IHX Vile Weapon Randomizer — Cheat Engine table script
 Game: Rockman X: Irregular Hunter X (ULJM05043 v1.02) in PPSSPP (64-bit, Windows).
 Port of tools/randomizer.py, tools/tank_refill.py and tools/hp_lock.py. Addresses: docs/memory_map.md.
 Source of the table's Lua script: ct/vile_randomizer.lua; build the .CT with tools/build_ct.py.

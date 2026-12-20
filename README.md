@@ -1,4 +1,4 @@
-# MHX Vile Weapon Randomizer
+# IHX Vile Weapon Randomizer
 
 Randomizes Vile's arm / shoulder / leg weapons every 30 seconds of play in
 **Rockman X: Irregular Hunter X** (PSP, Japanese release **ULJM05043 v1.02**), running in
@@ -8,9 +8,9 @@ It is the Vile-mode follow-up to the
 [Mega Man 11 Weapon Randomizer](https://github.com/Appendko/RM11_WeaponRandomizer) and uses the
 same overlay protocol.
 
-Tested with PPSSPP v2.0.1 (64-bit) and Cheat Engine 7.7. Other game regions (e.g. the western
-*Maverick Hunter X*) use different addresses and are **not supported**: the table checks the
-game ID and refuses to write to anything else.
+Tested with PPSSPP v2.0.1 (64-bit) and Cheat Engine 7.7. Other game regions use different
+addresses and are **not supported yet**: the table checks the game ID and refuses to write to
+anything else. Support for the western *Mega Man Maverick Hunter X* is planned.
 
 ## What it does
 
