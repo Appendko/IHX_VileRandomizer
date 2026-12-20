@@ -1,5 +1,6 @@
 --[[ IHX Vile Weapon Randomizer — Cheat Engine table script
-Game: Rockman X: Irregular Hunter X (ULJM05043 v1.02) in PPSSPP (64-bit, Windows).
+Game: Rockman X: Irregular Hunter X (ULJM05043 v1.02) or Mega Man Maverick Hunter X
+(ULUS10068 v1.01) in PPSSPP (64-bit, Windows); the version is detected from the running game.
 Port of tools/randomizer.py, tools/tank_refill.py and tools/hp_lock.py. Addresses: docs/memory_map.md.
 Source of the table's Lua script: ct/vile_randomizer.lua; build the .CT with tools/build_ct.py.
 ]]
@@ -9,11 +10,18 @@ local INTERVAL_S = 30   -- seconds of actual play between rolls
 local ENERGY_MAX = 32   -- keep the weapon-energy max at least this high while playing (0 = don't touch)
 local ROLL_ON_STAGE_START = true
 local HOMESICK_S = 10   -- L+R during play: Quick Homesick on the shoulder for this many seconds (0 = off)
+local ARMOR_VULCAN = true -- the Ride Armor's vulcan fires the rolled arm weapon (false = always Triple 7)
 
 ---------------------------------------------------------------- constants
-local GAME_ID = "ULJM05043_1.02"
+-- Supported versions (PPSSPP game ID). US data addresses = JP + 0x680, except player HP
+-- (+0x314 in the US player object instead of +0x30C). tools/versions.py, docs/memory_map.md 5b.
+local VERSIONS = {
+  ["ULJM05043_1.02"] = { name = "JP", shift = 0,     hp = 0x08A3262C, code = 0 },
+  ["ULUS10068_1.01"] = { name = "US", shift = 0x680, hp = 0x08A32CB4, code = 0x714 },
+}
+local SUPPORTED = "ULJM05043_1.02 (JP) or ULUS10068_1.01 (US)"
 
-local A = {                  -- PSP addresses
+local JP = {                 -- PSP addresses, JP version
   STATE        = 0x08A271D0, -- u8 game state
   LIVES        = 0x08A271AB, -- u8
   TANKS        = 0x08A271AC, -- u8 x4 sub-tanks, save copy (0xFF = not owned, 0x20 = full)
@@ -28,6 +36,31 @@ local A = {                  -- PSP addresses
   ACTION       = 0x08A32345, -- u8 Vile's action; 0x1A = firing the leg weapon
   PAD_HELD     = 0x08A31870, -- u32 buttons held (PSP bits: SELECT 0x1, L 0x100, R 0x200, ...)
 }
+-- Ride Armor vulcan (code, JP addresses; US + 0x714). The game loads its shot type as a
+-- constant (0x27 = Triple 7). PPSSPP's JIT does not see code that Cheat Engine changes after the
+-- block was compiled, but it does see data. So the patch makes the code read the type from a
+-- data word once, and each roll only changes that word. Written in this order (each partial
+-- state is valid); docs/findings.md 2026-12-21.
+local ARMOR = {
+  { name = "DATA", addr = 0x08942CC0, orig = 0x00000000 },  -- delay-slot nop of a dead loop;
+                                                            -- becomes ori zero,zero,T (still a nop)
+  { name = "S1",   addr = 0x08942CF8, orig = 0x34040006, patch = 0x93E5FFCC },  -- lbu a1,-0x34(ra)
+  { name = "S2",   addr = 0x08942D00, orig = 0x34050027, patch = 0x34040006 },  -- ori a0,zero,6
+  { name = "S3",   addr = 0x08942D28, orig = 0x34060027, patch = 0x93E6FFA4 },  -- lbu a2,-0x5C(ra)
+}
+local ARMOR_DATA_OP, TRIPLE_7 = 0x34000000, 0x27
+local ARM_SHOT = { 0x23, 0x24, 0x25, 0x26, 0x27, 0x22, 0x31, 0x32, 0x33, 0x34, 0x28, 0x29, 0x2A, 0x2B, 0x2C }
+
+local A = {}                 -- the running version's addresses (set on connect)
+local version = nil
+
+local function use_version(v)
+  for k, addr in pairs(JP) do A[k] = addr + v.shift end
+  A.HP = v.hp
+  A.ARMOR = v.code
+  version = v
+end
+use_version(VERSIONS["ULJM05043_1.02"])
 local PAD_COMBO = 0x0300     -- L + R: unassigned in the game's default key config
 local QUICK_HOMESICK = 11    -- shoulder #11
 local ACT_LEG_FIRING = 0x1A  -- a flamethrower stays here while its flame lasts
@@ -88,22 +121,35 @@ local function connect()
   if h == nil or h == 0 then conn_msg = "PPSSPP window not found"; return false end
   if getWindowProcessID(h) ~= opened then conn_msg = "CE is attached to another process"; return false end
   local id = game_id(h)
-  if id ~= GAME_ID then
-    conn_msg = (id == "" and "no game running" or ("wrong game: " .. id .. " (need " .. GAME_ID .. ")"))
+  local v = VERSIONS[id]
+  if v == nil then
+    conn_msg = (id == "" and "no game running" or ("wrong game: " .. id .. " (need " .. SUPPORTED .. ")"))
     return false
   end
   local lo = u32(sendMessage(h, WM_GET_BASE_POINTER, 0, 0) or 0)
   local hi = u32(sendMessage(h, WM_GET_BASE_POINTER, 0, 1) or 0)
   local b = (hi << 32) | lo
   if b == 0 then conn_msg = "PPSSPP did not report its memory base"; return false end
-  if b ~= base then registerSymbol("psp", b, true) end
+  if b ~= base or v ~= version then
+    use_version(v)
+    registerSymbol("psp", b, true)                 -- PSP address 0 (both versions)
+    registerSymbol("psp_d", b + v.shift, true)     -- monitor entries: JP data address + this
+    registerSymbol("psp_hp", b + v.hp, true)       -- monitor: player HP
+  end
   hwnd, base, pid = h, b, opened
   conn_msg = "ok"
   return true
 end
 
+local id_checked = 0
 local function connected()
-  if base and getOpenedProcessID() == pid and getWindowProcessID(hwnd) == pid then return true end
+  if base and getOpenedProcessID() == pid and getWindowProcessID(hwnd) == pid then
+    -- once a second: is it still the same game? (another ISO may have been opened)
+    local now = getTickCount()
+    if now - id_checked < 1000 then return true end
+    id_checked = now
+    if VERSIONS[game_id(hwnd)] == version then return true end
+  end
   base = nil
   return connect()
 end
@@ -222,6 +268,33 @@ local function randomizer_step(st, dt)
   end
 end
 
+-- Ride Armor: make sure the patch is in and the data word holds `shot`. Leaves everything alone
+-- (and says so once) if a word is neither the original nor the patched one.
+local armor_warned = false
+local function armor_sync(shot)
+  local cur = {}
+  for i, w in ipairs(ARMOR) do
+    local v = readInteger(base + A.ARMOR + w.addr)
+    if v == nil then return false end
+    v = u32(v)
+    local ok = v == w.orig or v == w.patch or (w.name == "DATA" and (v & 0xFFFFFF00) == ARMOR_DATA_OP)
+    if not ok then
+      if not armor_warned then
+        print(string.format("Vile Randomizer: Ride Armor patch skipped, unexpected code %08X at %08X",
+          v, A.ARMOR + w.addr))
+        armor_warned = true
+      end
+      return false
+    end
+    cur[i] = v
+  end
+  for i, w in ipairs(ARMOR) do
+    local want = w.patch or (ARMOR_DATA_OP | shot)
+    if cur[i] ~= want then writeInteger(base + A.ARMOR + w.addr, want) end
+  end
+  return true
+end
+
 ---------------------------------------------------------------- helpers
 local function tanks_step()
   if tracker.in_stage then return end
@@ -291,11 +364,11 @@ end
 
 local function status_text()
   if not base then return "Vile Randomizer: waiting (" .. conn_msg .. ")" end
-  if not R.loadout then return "Vile Randomizer: ON (waiting for a stage)" end
+  if not R.loadout then return "Vile Randomizer: ON [" .. version.name .. "] (waiting for a stage)" end
   local names = {}
   for i = 1, 3 do names[i] = WEAPONS[i][R.loadout[i] + 1] or "?" end
   local hs = R.homesick > 0
-  return string.format("Vile Randomizer: ON  %2ds%s%s  %s / %s / %s",
+  return string.format("Vile Randomizer: ON [%s] %2ds%s%s  %s / %s / %s", version.name,
     math.ceil(math.max(0, hs and R.homesick or R.remaining) / 1000),
     hs and " Quick Homesick" or "", R.running and "" or " (paused)",
     names[1], names[2], names[3])
@@ -319,7 +392,11 @@ local function tick()
     local st = rd8(A.STATE)
     if st then
       tracker_update(st, dt)
-      if rec_main.Active then randomizer_step(st, dt) end
+      if rec_main.Active then
+        randomizer_step(st, dt)
+        -- every tick, also outside stages: the earlier the patch is in, the better (see ARMOR)
+        if ARMOR_VULCAN then armor_sync(R.loadout and ARM_SHOT[R.loadout[1] + 1] or TRIPLE_7) end
+      end
       if rec_tanks.Active then tanks_step() end
       if rec_hp.Active then hp_step(st) end
       if rec_give.Active then give_step() end
@@ -356,6 +433,8 @@ end
 
 rec_main.OnDeactivate = function(mr, before)
   if before then return true end
+  -- the armor gets its Triple 7 back (the patched code stays; with 0x27 it acts like the original)
+  if ARMOR_VULCAN then pcall(function() if connected() then armor_sync(TRIPLE_7) end end) end
   update_timer()
   write_stream(false)
   rec_main.Description = OFF_TEXT

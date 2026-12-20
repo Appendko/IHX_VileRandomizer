@@ -1,16 +1,16 @@
 # IHX Vile Weapon Randomizer
 
 Randomizes Vile's arm / shoulder / leg weapons every 30 seconds of play in
-**Rockman X: Irregular Hunter X** (PSP, Japanese release **ULJM05043 v1.02**), running in
-**PPSSPP** on Windows. An OBS overlay shows the current weapons and the time to the next roll.
+**Rockman X: Irregular Hunter X** (PSP, Japanese release **ULJM05043 v1.02**) and
+**Mega Man Maverick Hunter X** (US release **ULUS10068 v1.01**), running in **PPSSPP** on Windows. An OBS overlay shows the current weapons and the time to the next roll.
 
 It is the Vile-mode follow-up to the
 [Mega Man 11 Weapon Randomizer](https://github.com/Appendko/RM11_WeaponRandomizer) and uses the
 same overlay protocol.
 
-Tested with PPSSPP v2.0.1 (64-bit) and Cheat Engine 7.7. Other game regions use different
-addresses and are **not supported yet**: the table checks the game ID and refuses to write to
-anything else. Support for the US version (*Mega Man Maverick Hunter X*) is planned.
+Tested with PPSSPP v2.0.1 (64-bit) and Cheat Engine 7.7. The table and the tools detect which
+of the two versions is running. Other releases (e.g. European) use different addresses and are
+**not supported**: the table checks the game ID and refuses to write to anything else.
 
 ## What it does
 
@@ -30,6 +30,10 @@ anything else. Support for the US version (*Mega Man Maverick Hunter X*) is plan
   sub-tank. Press L and R together during play, and the shoulder weapon becomes Quick Homesick
   for 10 s of play. The roll countdown waits meanwhile; then the rolled shoulder weapon comes
   back and the countdown goes on. L and R have no action in the game's default key config.
+- **Ride Armor:** its vulcan fires the rolled arm weapon (at the vulcan's rate, no energy cost)
+  instead of its usual Triple 7. Turn the table on before you first ride an armor in this
+  PPSSPP session: if the armor has already fired, PPSSPP keeps the vulcan it has already
+  translated (its JIT) until you restart PPSSPP, and the armor keeps firing Triple 7.
 - Optional: refill all owned sub-tanks at every stage select (after a game over or a stage clear).
 - Optional: give those two Quick Homesick items at stage select, once each, if you'd rather
   not fetch them.
@@ -53,7 +57,8 @@ anything else. Support for the US version (*Mega Man Maverick Hunter X*) is plan
 
 Settings are at the top of the table's Lua script (Table → Show Cheat Table Lua Script):
 `INTERVAL_S = 30`, `ENERGY_MAX = 32` (0 = don't touch), `ROLL_ON_STAGE_START = true`,
-`HOMESICK_S = 10` (seconds of Quick Homesick per L + R; 0 = off).
+`HOMESICK_S = 10` (seconds of Quick Homesick per L + R; 0 = off), `ARMOR_VULCAN = true`
+(false = the Ride Armor keeps Triple 7).
 The table finds PSP memory through PPSSPP's own window message, so no pointer scan is needed.
 
 ## Overlay (OBS)
@@ -94,10 +99,11 @@ If OBS shows an old version after an update, use the Browser Source's
 The Python tools do the same thing through PPSSPP's remote debugger. They are the reference
 version: every change is tested there first, then ported to the table.
 
-One extra, Python only for now: the **Ride Armor's vulcan fires the rolled arm weapon** (at the
-vulcan's rate, no energy cost) instead of its usual Triple 7. It patches two instructions of the
-game's code, and PPSSPP's JIT only notices code changes made through the debugger, not the direct
-memory writes of Cheat Engine. In the table the armor keeps Triple 7.
+Both change the Ride Armor's weapon with the same patch: three instructions of the vulcan code
+are changed once so that it reads its shot type from a data word, and each roll only rewrites
+that word. (PPSSPP's JIT doesn't notice code that Cheat Engine changes after the code has run,
+but it always sees data.) Through the debugger the patch works at any time; in the table it
+must go in before the armor first fires in that PPSSPP session.
 
 1. Python 3.10+ and `pip install websockets`.
 2. PPSSPP: Settings → Tools → Developer tools → *Allow remote debugger*. The port is read from

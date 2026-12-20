@@ -1,6 +1,6 @@
-"""Game-state byte for ULJM05043 v1.02 and an in-stage / out-of-stage tracker.
+"""Game-state byte and an in-stage / out-of-stage tracker (same values in JP and US).
 
-0x08A271D0 (u8), see docs/memory_map.md:
+JP 0x08A271D0 / US 0x08A27850 (u8; versions.py STATE), see docs/memory_map.md:
   0  menu (seen after loading a save from the title)   2  READY intro    3  playing
   5  paused (pause menu)   7  in-stage dialogue   8  dying   9  between-stage cutscene
   12 respawn step (about 0.05 s) OR stage select / equip screen (held)
@@ -8,7 +8,7 @@ The two meanings of 12 are told apart by how long the value is held.
 """
 from __future__ import annotations
 
-STATE = 0x08A271D0
+STATE = 0x08A271D0   # JP; the tools use versions.py (STATE) instead
 
 ST_MENU, ST_READY, ST_PLAY, ST_PAUSE, ST_DIALOGUE, ST_DYING, ST_CUTSCENE, ST_12 = 0, 2, 3, 5, 7, 8, 9, 12
 STATE_NAMES = {0: "menu", 2: "ready", 3: "playing", 5: "paused", 7: "dialogue", 8: "dying",

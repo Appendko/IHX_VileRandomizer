@@ -54,7 +54,7 @@ equip screen); pause (game time frozen); run_for 0.5 s (stopped exactly on targe
 disasm; read_u32/read; range guard; exec breakpoint hit + removed; resume;
 full 24 MiB snapshot in about 9 s.
 
-Launching: `PPSSPPWindows64.exe "D:\Games\IHX_Rnd\emu\rom\Irregular Hunter X.iso"`
+Launching: `PPSSPPWindows64.exe "emu/rom/Irregular Hunter X.iso"`
 boots the game with the debugger up within ~8 s.
 
 ## Window messages for external tools (for the Phase 6 CT)

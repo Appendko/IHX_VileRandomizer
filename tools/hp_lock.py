@@ -1,5 +1,7 @@
 """Test helper: keep Vile's HP from dropping (for making savestates, e.g. a boss at one hit left).
 
+(Addresses quoted here are JP; the tool takes the running version's from tools/versions.py.)
+
 Writes player HP (0x08A3262C) back to the target whenever it is lower, only while the game
 state (0x08A271D0) is 3 = playing. Never writes while dying, respawning, paused, in READY or
 in menus, so pit/instant deaths still happen normally. Can run next to tools/randomizer.py.
@@ -21,11 +23,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ppsspp_client import PPSSPP  # noqa: E402
-from game_state import STATE, ST_PLAY  # noqa: E402
+from game_state import ST_PLAY  # noqa: E402
 from randomizer import check_game  # noqa: E402
 
-HP = 0x08A3262C      # u32 player HP
-HP_MAX = 0x08A3267F  # u8 HP max (16 + 2 per life-up). 0x08A3267E is a byte copy of the current HP
 
 
 def main(argv: list[str]) -> int:
@@ -37,17 +37,17 @@ def main(argv: list[str]) -> int:
     if not 1 <= a.hp <= 32:
         ap.error("--hp must be 1..32")
     with PPSSPP() as pp:
-        check_game(pp)
+        A = check_game(pp)   # address table (versions.py): HP u32, HP_MAX u8
         print(f"HP lock on: HP kept at min({a.hp}, HP max) while playing. Ctrl+C to stop.")
         t0 = time.monotonic()
         try:
             while a.duration is None or time.monotonic() - t0 < a.duration:
-                if pp.read_u8(STATE) == ST_PLAY:
-                    hp = pp.read_u32(HP)
-                    hp_max = pp.read_u8(HP_MAX)
+                if pp.read_u8(A.STATE) == ST_PLAY:
+                    hp = pp.read_u32(A.HP)
+                    hp_max = pp.read_u8(A.HP_MAX)
                     target = min(a.hp, hp_max) if 1 <= hp_max <= 32 else 0
                     if 0 < hp < target:
-                        pp.write_u32(HP, target)
+                        pp.write_u32(A.HP, target)
                 time.sleep(0.05)
         except KeyboardInterrupt:
             pass

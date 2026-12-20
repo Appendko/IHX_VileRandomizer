@@ -61,7 +61,7 @@ Missiles, Rocket Punches / Cannons, Lasers, Cutters / Napalms, Balls, Flamethrow
 | 1 | Vulcan | Zip Zapper | ジップザッパー | 拉鋸彈 | 8 | ARM | |
 | 2 | Vulcan | Buckshot Dance | バックショットダンス | 重裝彈舞 | 12 | CHA | |
 | 3 | Vulcan | Distance Needler | ディスタンスニードラー | 遠距針槍 | 6 | PEN | |
-| 4 | Vulcan | Triple 7 | トリプルセブン | 三重幸運 | 12 | MAM | |
+| 4 | Vulcan | Triple 7 | トリプルセブン | 三重幸運 | 16 | MAM | |
 | 5 | Missile 飛彈 (Missiles) | Humerus Crush | ヒューメラスクラッシュ | 肱骨碎擊 | 4 | OCT | |
 | 6 | Missile | Popcorn Demon | ポップコーンデーモン | 爆米花惡魔 | 6 | OCT | CHA |
 | 7 | Missile | Banzai Beetle | バンザイビートル | 萬歲甲蟲 | 6 | OCT | EAG |
@@ -139,7 +139,7 @@ everything twice with identical results.
 | Arm | 1 | Zip Zapper | 8 | 2 | |
 | Arm | 2 | Buckshot Dance | 12 | 2 | |
 | Arm | 3 | Distance Needler | 6 | 4.8 | |
-| Arm | 4 | Triple 7 | 12 | 2 | |
+| Arm | 4 | Triple 7 | 16 | 2 | |
 | Arm | 5 | Humerus Crush | 4 | 3.2 | |
 | Arm | 6 | Popcorn Demon | 6 | 4.8 | |
 | Arm | 7 | Banzai Beetle | 6 | 4.8 | |
@@ -186,10 +186,10 @@ out as round numbers: 0.4, 0.5, 0.625, so it does). Every flame net-drains energ
 
 ## Discrepancies (verify on the in-game equip screen)
 
-| Weapon | ainamk | EN wiki |
-|--------|--------|---------|
-| Triple 7 cost | 12 | 16 |
-| Bang Away Bomb cost | 10 | 4 |
+| Weapon | ainamk | EN wiki | In game |
+|--------|--------|---------|---------|
+| Triple 7 cost | 12 | 16 | **16** (equip screen, checked by the user 2026-12-21) |
+| Bang Away Bomb cost | 10 | 4 | **10** (equip screen, checked by the user 2026-12-21) |
 | Two Headed Slash JA | トゥーヘッドスラッシュ | ツーヘッドスラッシュ |
 | Deadstar Hug JA | デットスターハグ | デッドスターハグ |
 

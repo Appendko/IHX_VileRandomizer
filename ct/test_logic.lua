@@ -65,6 +65,19 @@ local function check(cond, msg) print((cond and "PASS " or "FAIL ") .. msg); if 
 set8(0x08A271D0, 3); writeBytes(p(0x08A3267A), { 0, 0, 0 }); writeBytes(p(0x08A271B7), { 0, 0, 0 })
 set8(0x08A32680, 8); writeBytes(p(0x08A271AC), { 6, 0, 0, 0xFF }); writeInteger(p(0x08A3262C), 32); set8(0x08A3267F, 32)
 
+-- Ride Armor code (original words)
+local function armor_init(sh)
+  writeInteger(p(0x08942CC0 + sh), 0); writeInteger(p(0x08942CF8 + sh), 0x34040006)
+  writeInteger(p(0x08942D00 + sh), 0x34050027); writeInteger(p(0x08942D28 + sh), 0x34060027)
+end
+local ARM_SHOT = { 0x23, 0x24, 0x25, 0x26, 0x27, 0x22, 0x31, 0x32, 0x33, 0x34, 0x28, 0x29, 0x2A, 0x2B, 0x2C }
+local function armor_ok(sh, arm)
+  return readInteger(p(0x08942CC0 + sh)) == (0x34000000 | ARM_SHOT[arm + 1])
+     and readInteger(p(0x08942CF8 + sh)) == 0x93E5FFCC and readInteger(p(0x08942D00 + sh)) == 0x34040006
+     and readInteger(p(0x08942D28 + sh)) == 0x93E6FFA4
+end
+armor_init(0)
+
 activate(records[1]); activate(records[2])
 run(0.2)
 check(symbols.psp == BASE, "psp symbol registered at the PPSSPP base")
@@ -75,9 +88,17 @@ check(get(0x08A32680, 1)[1] == 32, "energy max raised to 32")
 check(hex(get(0x08A31D82, 2)) == "20 00", "HUD energy bar lengthened to 32")
 check(records[1].Description:find("Vile Randomizer: ON") ~= nil, "status: " .. records[1].Description)
 
+check(armor_ok(0, first[1]), "armor: patched, data = shot type of arm " .. first[1])
 run(29)
 check(hex(get(0x08A3267A, 3)) == hex(first), "no roll before 30 s")
 run(1.5)
+local second = get(0x08A3267A, 3)
+check(armor_ok(0, second[1]), "armor: data follows the roll to arm " .. second[1])
+armor_init(0); run(0.1)   -- a savestate load put the original code back
+check(armor_ok(0, second[1]), "armor: patched again after the code reverted")
+writeInteger(p(0x08942D28), 0x12345678); writeInteger(p(0x08942CC0), 0); run(0.1)
+check(readInteger(p(0x08942CC0)) == 0 and readInteger(p(0x08942D28)) == 0x12345678, "armor: unexpected code left alone")
+armor_init(0); run(0.1)
 local second = get(0x08A3267A, 3)
 check(hex(second) ~= hex(first), "roll after 30 s of play: " .. hex(second))
 check(second[1] ~= first[1] and second[2] ~= first[2] and second[3] ~= first[3],
@@ -187,6 +208,31 @@ check(hex(get(0x08A271AC, 4)) == "20 20 ff ff", "give items: only once")
 -- stream file
 local f = io.open(tmpdir .. "\\fake\\overlay\\vile_stream.js"); local s = f and f:read("a"); if f then f:close() end
 check(s and s:find('"active":true') ~= nil, "stream file written: " .. tostring(s))
+
+
+-- US version (ULUS10068 v1.01): same PPSSPP process, another ISO; data = JP + 0x680, HP at 0x08A32CB4
+local U = 0x680
+id = "ULUS10068_1.01"
+mem = {}
+set8(0x08A271D0 + U, 3); writeBytes(p(0x08A3267A + U), { 0, 0, 0 }); writeBytes(p(0x08A271B7 + U), { 0, 0, 0 })
+set8(0x08A32680 + U, 8); writeInteger(p(0x08A32CB4), 10); set8(0x08A3267F + U, 32)
+armor_init(0x714)
+records[1].Active = false; records[2].Active = false; records[4].Active = false
+activate(records[1]); activate(records[3])
+run(1.5)
+check(symbols.psp_d == BASE + U and symbols.psp_hp == BASE + 0x08A32CB4, "US: monitor symbols psp_d / psp_hp")
+check(get(0x08A32680 + U, 1)[1] == 32, "US: energy max raised at JP+0x680")
+check(readInteger(p(0x08A32CB4)) == 32, "US: HP lock writes HP at 0x08A32CB4")
+check(records[1].Description:find("%[US%]") ~= nil, "US: status shows [US]: " .. records[1].Description)
+local u0 = hex(get(0x08A3267A + U, 3))
+run(30.1)
+check(hex(get(0x08A3267A + U, 3)) ~= u0 and hex(get(0x08A3267A + U, 3)) == hex(get(0x08A271B7 + U, 3)), "US: timer roll writes runtime + save copy " .. hex(get(0x08A3267A + U, 3)))
+check(hex(get(0x08A3267A, 3)) == "00 00 00", "US: JP addresses untouched")
+check(armor_ok(0x714, get(0x08A3267A + U, 1)[1]), "US: armor patched at JP + 0x714")
+check(readInteger(p(0x08942D00)) == 0, "US: nothing written at the JP armor address")
+records[1].OnDeactivate(records[1], false); records[1].Active = false
+check(readInteger(p(0x08942CC0 + 0x714)) == 0x34000027, "US: stop gives the armor Triple 7 back")
+activate(records[1]); run(0.1)
 
 -- wrong game: no writes
 id = "ULJM05000_1.00"; local before = hex(get(0x08A3267A, 3))

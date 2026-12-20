@@ -58,13 +58,15 @@ def toggle(id_: int, desc: str, hotkey: tuple[int, ...] | None = None) -> str:
 
 
 def value(id_: int, desc: str, psp_addr: int, vtype: str, dropdown: list[str] | None = None,
-          length: int | None = None) -> str:
+          length: int | None = None, sym: str = "psp_d") -> str:
+    # psp_d = RAM base + the version's data shift (registered by the Lua script), so JP
+    # addresses work for both versions; HP has its own symbol (another offset in US)
     body = f"""<ShowAsHex>{1 if vtype == 'Array of byte' else 0}</ShowAsHex>
       <ShowAsSigned>0</ShowAsSigned>
       <VariableType>{vtype}</VariableType>"""
     if length:
         body += f"\n      <ByteLength>{length}</ByteLength>"
-    body += f"\n      <Address>psp+{psp_addr - 0:X}</Address>"
+    body += f"\n      <Address>{sym}+{psp_addr:X}</Address>" if sym != "psp_hp" else "\n      <Address>psp_hp</Address>"
     if dropdown:
         items = "\n".join(f"{i}:{escape(n)}" for i, n in enumerate(dropdown))
         body = f"""<DropDownList DisplayValueAsItem="1">{items}
@@ -82,7 +84,7 @@ def build() -> str:
         value(12, "Arm weapon (live)", 0x08A3267A, "Byte", w["arm"]),
         value(13, "Shoulder weapon (live)", 0x08A3267B, "Byte", w["shoulder"]),
         value(14, "Leg weapon (live)", 0x08A3267C, "Byte", w["leg"]),
-        value(15, "HP", 0x08A3262C, "4 Bytes"),
+        value(15, "HP", 0x08A3262C, "4 Bytes", sym="psp_hp"),
         value(16, "Weapon energy", 0x08A3264C, "Float"),
         value(17, "Weapon energy max", 0x08A32680, "Byte"),
         value(18, "Lives", 0x08A271AB, "Byte"),

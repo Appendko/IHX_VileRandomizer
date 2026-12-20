@@ -7,6 +7,8 @@ Only while Vile is out of a stage (stage select / equip screen); each item at mo
 (an item whose bit is already set is left alone). The game applies the life-up (HP max + 2)
 at the next stage start. Can run next to tools/randomizer.py and tools/tank_refill.py.
 
+(Addresses quoted here are JP; the tool takes the running version's from tools/versions.py.)
+
 Usage:
   python tools/give_items.py
 Stop with Ctrl+C.
@@ -20,32 +22,29 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ppsspp_client import PPSSPP  # noqa: E402
-from game_state import STATE, StateTracker  # noqa: E402
+from game_state import StateTracker  # noqa: E402
 from randomizer import check_game  # noqa: E402
 
-LIFEUPS = 0x08A271B4     # u8, one bit per stage
-TANK_BITS = 0x08A271B5   # u8, one bit per sub-tank
-TANKS = 0x08A271AC       # u8 x4, save copy
 TANK_FULL = 0x20
 NOT_OWNED = 0xFF
 SPARK_LIFEUP = 0x80
 KUWANGER_TANK = 0x08
 
 
-def give(pp: PPSSPP) -> list[str]:
+def give(pp: PPSSPP, A) -> list[str]:
     """Give the missing items; returns what was given."""
     done = []
-    life = pp.read_u8(LIFEUPS)
+    life = pp.read_u8(A.LIFEUPS)
     if not life & SPARK_LIFEUP:
-        pp.write_u8(LIFEUPS, life | SPARK_LIFEUP)
+        pp.write_u8(A.LIFEUPS, life | SPARK_LIFEUP)
         done.append(f"Spark Mandrill life-up (life-ups {life:02x} -> {life | SPARK_LIFEUP:02x})")
-    bits = pp.read_u8(TANK_BITS)
+    bits = pp.read_u8(A.TANK_BITS)
     if not bits & KUWANGER_TANK:
-        tanks = bytearray(pp.read(TANKS, 4))
+        tanks = bytearray(pp.read(A.TANKS, 4))
         if NOT_OWNED in tanks:   # always true unless the save is inconsistent
             tanks[tanks.index(NOT_OWNED)] = TANK_FULL
-            pp.write(TANKS, bytes(tanks))
-            pp.write_u8(TANK_BITS, bits | KUWANGER_TANK)
+            pp.write(A.TANKS, bytes(tanks))
+            pp.write_u8(A.TANK_BITS, bits | KUWANGER_TANK)
             done.append(f"Boomerang Kuwanger sub-tank (sub-tanks -> {tanks.hex(' ')})")
     return done
 
@@ -57,7 +56,7 @@ def main(argv: list[str]) -> int:
     a = ap.parse_args(argv)
     tracker = StateTracker()
     with PPSSPP() as pp:
-        check_game(pp)
+        A = check_game(pp)   # address table (versions.py)
         print("Give items on: Spark Mandrill life-up + Boomerang Kuwanger sub-tank at stage select. Ctrl+C to stop.")
         t0 = time.monotonic()
         last_us = None
@@ -66,9 +65,9 @@ def main(argv: list[str]) -> int:
                 us = pp.cpu_status()["us"]   # emulated time: a paused emulator doesn't count
                 dt = 0.0 if last_us is None else min(max(us - last_us, 0) / 1000, 200.0)
                 last_us = us
-                tracker.update(pp.read_u8(STATE), dt)
+                tracker.update(pp.read_u8(A.STATE), dt)
                 if not tracker.in_stage:
-                    for item in give(pp):
+                    for item in give(pp, A):
                         print(f"[{time.strftime('%H:%M:%S')}] gave {item}")
                 time.sleep(0.1)
         except KeyboardInterrupt:

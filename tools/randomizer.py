@@ -1,4 +1,5 @@
-"""Vile weapon randomizer for Rockman X: Irregular Hunter X (ULJM05043 v1.02) in PPSSPP.
+"""Vile weapon randomizer for Rockman X: Irregular Hunter X (ULJM05043 v1.02) and Mega Man
+Maverick Hunter X (ULUS10068 v1.01) in PPSSPP. The version is detected from the running game.
 
 Every N seconds of actual play (game state 3), writes a new random arm/shoulder/leg loadout
 into both the runtime copy (takes effect immediately) and the save copy (so a respawn after
@@ -19,10 +20,13 @@ then the rolled shoulder weapon comes back and the timer continues. L and R are 
 the game's default key config.
 
 Ride Armor: its vulcan (normally Triple 7, no energy cost) fires the rolled arm weapon. The
-shot type is a constant in the game's code, so the randomizer rewrites two instructions
-(0x08942D00 / 0x08942D28) when the arm weapon changes, and puts Triple 7 back when it stops.
+game loads the shot type as a constant; a one-time patch of three instructions makes it read
+the type from a data word instead (ARMOR_* below), and each roll only rewrites that word. Same
+patch as the Cheat Engine table (whose writes the JIT does not see for code, only for data).
+When the randomizer stops, the word goes back to Triple 7; the patched code then behaves like
+the original.
 
-Addresses: docs/memory_map.md.
+Addresses: tools/versions.py, docs/memory_map.md.
 
 Usage:
   python tools/randomizer.py                 # 30 s interval
@@ -45,22 +49,21 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ppsspp_client import PPSSPP, PPSSPPError  # noqa: E402
 from websockets.exceptions import ConnectionClosed  # noqa: E402
-from game_state import STATE, ST_READY, ST_PLAY, StateTracker, state_name  # noqa: E402
+import versions  # noqa: E402
+from game_state import ST_READY, ST_PLAY, StateTracker, state_name  # noqa: E402
 
-GAME_ID, GAME_VER = "ULJM05043", "1.02"
 
-SAVE_LOADOUT = 0x08A271B7   # u8 x3 arm/shoulder/leg (save/menu copy; read at stage start/respawn)
-RT_LOADOUT = 0x08A3267A     # u8 x3 runtime copy (read live)
-ENERGY_MAX = 0x08A32680     # u8 weapon-energy max (refill cap)
-HUD_EN_LEN = 0x08A31D82     # u16 HUD energy bar length (drawing only; set from the real max at stage start)
-PLAYER_ACTION = 0x08A32345  # u8 Vile's action (1 idle, 2-3 walk, 5-7 jump/fall, 0x19 shoulder, 0x1A leg)
 ACT_LEG_FIRING = 0x1A       # firing the leg weapon; a flamethrower stays here while its flame lasts
-PAD_HELD = 0x08A31870       # u32 buttons held (PSP bits: SELECT 0x1, START 0x8, L 0x100, R 0x200, ...)
 PAD_COMBO = 0x0100 | 0x0200 # L + R: unassigned in the default key config
 QUICK_HOMESICK = 11         # shoulder #11
-# Ride Armor vulcan: the shot type is loaded as a constant by two instructions
-# (ori a1,zero,T and ori a2,zero,T). Original T = 0x27 (Triple 7). Arm weapon -> shot type:
-ARMOR_SHOT_CODE = ((0x08942D00, 0x34050000), (0x08942D28, 0x34060000))
+# Ride Armor vulcan patch (addresses in versions.py; docs/findings.md 2026-12-21).
+# The data word is `ori zero,zero,T` (a nop whatever T is); its low byte is the shot type T.
+# S1/S3 read it relative to ra, which holds the return address of the preceding call there
+# (S1: ra = S1-4, S3: ra = S3-0xC). Written data first, then S1, S2, S3: every partial state
+# is valid if the JIT compiles the block in between.
+ARMOR_ORIG = {"ARMOR_DATA": 0x00000000, "ARMOR_S1": 0x34040006, "ARMOR_S2": 0x34050027, "ARMOR_S3": 0x34060027}
+ARMOR_PATCH = {"ARMOR_S1": 0x93E5FFCC, "ARMOR_S2": 0x34040006, "ARMOR_S3": 0x93E6FFA4}
+ARMOR_DATA_OP = 0x34000000
 ARMOR_SHOT_ORIG = 0x27
 ARM_SHOT = [0x23, 0x24, 0x25, 0x26, 0x27, 0x22, 0x31, 0x32, 0x33, 0x34,
             0x28, 0x29, 0x2A, 0x2B, 0x2C]
@@ -82,10 +85,11 @@ def write_stream(path: Path, state: dict) -> None:
 
 
 class Randomizer:
-    def __init__(self, pp: PPSSPP, interval_s: float, energy_max: int | None,
+    def __init__(self, pp: PPSSPP, a, interval_s: float, energy_max: int | None,
                  roll_on_stage: bool, stream: Path, rng: random.Random, log=print,
                  homesick_s: float = 10.0, armor_vulcan: bool = True):
         self.pp = pp
+        self.a = a  # address table of the running game version (versions.py)
         self.interval_ms = int(interval_s * 1000)
         self.energy_max = energy_max
         self.roll_on_stage = roll_on_stage
@@ -113,9 +117,9 @@ class Randomizer:
 
     def apply(self, loadout: list[int], reason: str, count: bool = True) -> None:
         data = bytes(loadout)
-        self.pp.write(RT_LOADOUT, data)
-        self.pp.write(SAVE_LOADOUT, data)
-        rt, sv = self.pp.read(RT_LOADOUT, 3), self.pp.read(SAVE_LOADOUT, 3)
+        self.pp.write(self.a.RT_LOADOUT, data)
+        self.pp.write(self.a.SAVE_LOADOUT, data)
+        rt, sv = self.pp.read(self.a.RT_LOADOUT, 3), self.pp.read(self.a.SAVE_LOADOUT, 3)
         ok = rt == data and sv == data
         self.loadout = loadout
         self.rolls += count
@@ -124,20 +128,20 @@ class Randomizer:
                  + ("" if ok else f"  READBACK MISMATCH rt={rt.hex()} save={sv.hex()}"))
 
     def set_armor_shot(self, shot: int) -> bool:
-        """Write the Ride Armor vulcan's shot type into the two code words (if not there yet).
-        Refuses if the words aren't the expected instructions (other game version / build)."""
-        ok = True
-        for addr, op in ARMOR_SHOT_CODE:
-            word = self.pp.read_u32(addr)
-            if word & 0xFFFFFF00 != op:
+        """Make sure the Ride Armor patch is in and its data word holds `shot`. Refuses (once,
+        with a log line) if any word is neither the original nor the patched instruction."""
+        want = {"ARMOR_DATA": ARMOR_DATA_OP | shot, **ARMOR_PATCH}
+        cur = {k: self.pp.read_u32(getattr(self.a, k)) for k in want}
+        for k, w in cur.items():
+            if w != ARMOR_ORIG[k] and w != want[k] and not (k == "ARMOR_DATA" and w & 0xFFFFFF00 == ARMOR_DATA_OP):
                 if not self.armor_warned:
-                    self.log(f"Ride Armor patch skipped: unexpected code {word:#010x} at {addr:#010x}")
+                    self.log(f"Ride Armor patch skipped: unexpected code {w:#010x} at {getattr(self.a, k):#010x}")
                     self.armor_warned = True
                 return False
-            if word != op | shot:
-                self.pp.write_u32(addr, op | shot)
-                ok = self.pp.read_u32(addr) == op | shot and ok
-        return ok
+        for k in ("ARMOR_DATA", "ARMOR_S1", "ARMOR_S2", "ARMOR_S3"):
+            if cur[k] != want[k]:
+                self.pp.write_u32(getattr(self.a, k), want[k])
+        return True
 
     def sync_armor(self) -> None:
         if self.armor_vulcan and self.loadout is not None:
@@ -163,7 +167,7 @@ class Randomizer:
         }
 
     def step(self, dt_ms: float) -> None:
-        st = self.pp.read_u8(STATE)
+        st = self.pp.read_u8(self.a.STATE)
         prev, self.state = self.state, st
         if st != prev:
             self.log(f"[{time.strftime('%H:%M:%S')}] state {state_name(prev)} -> {state_name(st)}")
@@ -185,7 +189,7 @@ class Randomizer:
             return
 
         if self.loadout is None:  # started mid-stage: adopt what the game has
-            self.loadout = list(self.pp.read(RT_LOADOUT, 3))
+            self.loadout = list(self.pp.read(self.a.RT_LOADOUT, 3))
 
         if st != ST_PLAY:
             self.combo_held = True  # e.g. L+R held in a menu: wait for a fresh press
@@ -193,18 +197,18 @@ class Randomizer:
 
         # Something else changed the loadout (e.g. the player loaded a savestate):
         # write ours back so the game and the overlay agree.
-        rt = list(self.pp.read(RT_LOADOUT, 3))
+        rt = list(self.pp.read(self.a.RT_LOADOUT, 3))
         if rt != self.loadout:
             self.apply(self.loadout, f"game had {rt}, e.g. savestate load", count=False)
         self.sync_armor()  # the arm weapon changed, or a savestate load put the code back
 
         if self.energy_max is not None:
-            if self.pp.read_u8(ENERGY_MAX) < self.energy_max:
-                self.pp.write_u8(ENERGY_MAX, self.energy_max)
+            if self.pp.read_u8(self.a.ENERGY_MAX) < self.energy_max:
+                self.pp.write_u8(self.a.ENERGY_MAX, self.energy_max)
             # Lengthen the HUD bar to match, or energy above the old max is drawn
             # past the top of the frame.
-            if self.pp.read_u16(HUD_EN_LEN) < self.energy_max:
-                self.pp.write_u16(HUD_EN_LEN, self.energy_max)
+            if self.pp.read_u16(self.a.HUD_EN_LEN) < self.energy_max:
+                self.pp.write_u16(self.a.HUD_EN_LEN, self.energy_max)
 
         if self.homesick_step(dt_ms):
             return  # the roll timer waits while Quick Homesick is on
@@ -213,7 +217,7 @@ class Randomizer:
         if self.remaining_ms <= 0:
             # Changing the leg weapon mid-flame leaves Vile stuck flaming: wait until the
             # leg weapon has stopped (about 0.5-1 s after the button is released).
-            if self.pp.read_u8(PLAYER_ACTION) == ACT_LEG_FIRING:
+            if self.pp.read_u8(self.a.ACTION) == ACT_LEG_FIRING:
                 if not self.waiting_leg:
                     self.log(f"[{time.strftime('%H:%M:%S')}] roll waits: leg weapon firing")
                     self.waiting_leg = True
@@ -227,7 +231,7 @@ class Randomizer:
         """L+R Quick Homesick (playing only). True while its buffer runs."""
         if self.homesick_max_ms <= 0:
             return False
-        held = (self.pp.read_u32(PAD_HELD) & PAD_COMBO) == PAD_COMBO
+        held = (self.pp.read_u32(self.a.PAD_HELD) & PAD_COMBO) == PAD_COMBO
         pressed, self.combo_held = held and not self.combo_held, held
         if self.homesick_ms <= 0:
             if not pressed:
@@ -252,7 +256,7 @@ class Randomizer:
         """Left the stage during the buffer: give the rolled shoulder back (save copy)."""
         if self.homesick_ms > 0 and self.rolled_shoulder is not None and self.loadout:
             self.loadout[1] = self.rolled_shoulder
-            self.pp.write(SAVE_LOADOUT, bytes(self.loadout))
+            self.pp.write(self.a.SAVE_LOADOUT, bytes(self.loadout))
             self.log(f"[{time.strftime('%H:%M:%S')}] Quick Homesick cancelled (left the stage)")
         self.homesick_ms, self.rolled_shoulder = 0.0, None
 
@@ -261,10 +265,14 @@ class WrongGame(Exception):
     pass
 
 
-def check_game(pp: PPSSPP) -> None:
+def check_game(pp: PPSSPP):
+    """Return the address table of the running game (versions.py), or raise WrongGame."""
     g = (pp.game_status().get("game") or {})
-    if g.get("id") != GAME_ID or g.get("version") != GAME_VER:
-        raise WrongGame(f"no {GAME_ID} v{GAME_VER} loaded (got {g.get('id')} {g.get('version')})")
+    a = versions.lookup(g.get("id"), g.get("version"))
+    if a is None:
+        raise WrongGame(f"no supported game loaded (got {g.get('id')} {g.get('version')}; "
+                        f"supported: {versions.supported()})")
+    return a
 
 
 def main(argv: list[str]) -> int:
@@ -307,14 +315,14 @@ def main(argv: list[str]) -> int:
             # One connection session. On disconnect / wrong game: overlay off, retry.
             try:
                 with PPSSPP() as pp:
-                    check_game(pp)
+                    addr = check_game(pp)
                     if r is None:
-                        r = Randomizer(pp, a.interval, a.energy_max, not a.no_stage_roll,
+                        r = Randomizer(pp, addr, a.interval, a.energy_max, not a.no_stage_roll,
                                        a.stream, rng, homesick_s=a.homesick,
                                        armor_vulcan=not a.keep_armor_vulcan)
                     else:  # reconnected: keep timer and loadout, re-read the state
-                        r.pp, r.state = pp, None
-                    print("Connected to PPSSPP.")
+                        r.pp, r.a, r.state = pp, addr, None
+                    print(f"Connected to PPSSPP ({addr.name} version).")
                     waiting_msg = None
                     last_us = None
                     last_stream = 0.0

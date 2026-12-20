@@ -154,6 +154,14 @@ SELECT closes it: 6 → 3). The randomizer uses L + R together for Quick Homesic
 | `0x0880689C` | Class lookup `(category, id)`; category 6 = shots |
 | **`0x08942D00`** | **Ride Armor vulcan: `ori a1,zero,0x27`** = shot type passed to `0x0880689C` (original word `0x34050027`) |
 | **`0x08942D28`** | **Ride Armor vulcan: `ori a2,zero,0x27`** = shot type stored in shot+0x69 (original `0x34060027`). The armor sets shot+0x6B = 1 and charges no WE |
+| `0x08942CBC` / `0x08942CC0` | Dead stub `b self` (`1000FFFF`) + its delay-slot nop (`00000000`). The tools put the armor's shot type in `0x08942CC0` as `ori zero,zero,T` (still a nop) |
+| `0x08942CF8` | Ride Armor: `ori a0,zero,6` (`0x34040006`), first argument of the `0x0880689C` call; ra = `0x08942CF4` here (left by an earlier call). The patch makes it `lbu a1,-0x34(ra)` (`0x93E5FFCC`) |
+
+**Ride Armor data-byte patch** (tools/randomizer.py and the CT; US: every address + 0x714, same
+words): `0x08942CC0` ← `0x340000TT`, then `0x08942CF8` ← `0x93E5FFCC` (`lbu a1,-0x34(ra)`, ra =
+`0x08942CF4`), `0x08942D00` ← `0x34040006` (`ori a0,zero,6`, the `a0` load moved into the delay
+slot), `0x08942D28` ← `0x93E6FFA4` (`lbu a2,-0x5C(ra)`, ra = `0x08942D1C`). In that order every
+partial state is valid. After that only the data byte TT changes. ra values verified by breakpoints.
 
 ### Shot types (category 6), per weapon (logged at `0x0880689C`, 2026-12-21)
 
@@ -165,6 +173,38 @@ SELECT closes it: 6 → 3). The randomizer uses L + R together for Quick Homesic
 
 Arm #4 (Triple 7) = 0x27 = the Ride Armor's vulcan. Some weapons spawn more than one shot per
 press (shoulder #1/#10/#13 ×2, #4 ×4; flamethrowers ×3).
+
+---
+
+## 5b. US version: Mega Man Maverick Hunter X (ULUS10068 v1.01)
+
+Found 2026-12-21 by matching code between RAM dumps (`snapshots/us_begin_stage_0.bin`,
+`us_weapon_select.bin` vs `begin_stage_loadout_0.bin`; instruction immediates masked), then
+checked live from `mhx_weapon_select` / `mhx_begin_stage_0`. Weapon numbering is the same
+(equip screen Distance Needler / Fatboy / Bang Away Bomb = save loadout 3 / 2 / 4).
+
+**Data: US = JP + 0x680** (save struct, HUD, controller, player object), with one exception:
+
+| What | JP | US | How verified (US) |
+|---|---|---|---|
+| Save struct base | `0x08A271A8` | `0x08A27828` | code `lui 0x08A2 / addiu 0x7828`; lives 2, life-ups 0xFF, tank bits 0x0F |
+| Game state | `0x08A271D0` | `0x08A27850` | 0 equip screen, 3 playing, 5 pause and options menu |
+| Save loadout | `0x08A271B7` | `0x08A27837` | 3 / 2 / 4 at the equip screen, as shown |
+| Sub-tanks (save) / pause copy | `0x08A271AC` / `0x08A32262` | `0x08A2782C` / `0x08A328E2` | wrote 20 10 08 00 → START → copy 20100800 |
+| Controller held | `0x08A31870` | `0x08A31EF0` | L+R = 0x300 |
+| HUD energy bar length | `0x08A31D82` | `0x08A32402` | 0x20 |
+| Player object | `0x08A32320` | `0x08A329A0` | — |
+| Action | `0x08A32345` | `0x08A329C5` | 1 idle |
+| **HP** | `0x08A3262C` (+0x30C) | **`0x08A32CB4` (+0x314)** | 32; write 6 → HUD bar 6. Player fields from about +0x2BC to +0x320 sit 8 bytes later in US (code: `0x2BC` → `0x2C4`) |
+| Energy (f32) | `0x08A3264C` | `0x08A32CCC` | 32.0; firing spent it |
+| Runtime loadout | `0x08A3267A` | `0x08A32CFA` | wrote 6 / 7 / 14 → Popcorn Demon, Rising Specter fired, HUD icons changed |
+| HP max / energy max | `0x08A3267F` / `0x08A32680` | `0x08A32CFF` / `0x08A32D00` | 0x20 / 0x20 |
+
+(The byte at player +0x35E did not follow an HP write in US; no tool uses it.)
+
+**Code moved piecewise** (insertions): +0 near `0x0880689C`, +0x55C in `0x0881xxxx–0x0882xxxx`,
++0x660 in `0x0883xxxx–0x0884xxxx`, **+0x714 at the Ride Armor vulcan: `0x08943414` / `0x0894343C`**
+(`0x34050027` / `0x34060027`, same as JP). Read-only tables (WE costs): +0x670 (`0x089AF02C` → `0x089AF69C`).
 
 ---
 

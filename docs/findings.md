@@ -249,3 +249,44 @@ Savestate `ride armor` (Sting Chameleon stage, Vile in his armor). In the armor:
   code), so rewriting a block start doesn't force a recompile either. CPU core: JIT (CPUCore = 1).
 - `gp` = 0 at the armor code (the game doesn't use it), so a one-instruction `lbu a1,off(gp)` data
   load isn't possible. Registers there: s0 = 0x08A08440 (armor object?), sp = 0x09FBC860.
+
+## 2026-12-21 — US version support in the Python tools
+
+tools/versions.py holds the JP address table and the US one (JP + 0x680; HP 0x08A32CB4; Ride
+Armor code + 0x714); `check_game` returns the table of the running game. Live tests on US
+(ULUS10068 v1.01):
+- randomizer (`mhx_begin_stage_0`, --interval 4): "US version", rolls read back OK; L+R → shoulder
+  11 in both copies, back to 5 after 3 s, timer waited. Armor code followed arm #10 (0x28 at
+  0x08943414 / 0x0894343C), 0x27 restored on stop.
+- hp_lock: HP written 7 → back to 32.
+- give_items + tank_refill (`mhx_weapon_select`, life-up bit and Kuwanger bit cleared, one tank
+  unowned): life-ups 7F → FF, tank bits 07 → 0F, tanks 00 10 00 FF → 00 10 00 20 → 20 20 20 20.
+JP regression (`ride armor`): "JP version", rolls OK, armor code followed arm #12 (0x2A).
+
+## 2026-12-21 — Ride Armor: data-byte patch (CT and Python)
+
+The CT can't change code once PPSSPP's JIT has compiled it (see above), but data writes always
+work. So: three instructions are patched once to read the shot type from a data word, and the
+rolls only rewrite that word (addresses + words: memory_map.md §5).
+- Data word: the delay-slot nop `0x08942CC0` of a `b self` stub at `0x08942CBC` (never runs).
+  `ori zero,zero,T` keeps it a nop; its low byte is T.
+- `gp` is 0 there, so the loads are relative to `ra`: breakpoints showed ra = `0x08942CF4` at
+  `0x08942CF8` and ra = `0x08942D1C` at `0x08942D28` (in the delay slot at `0x08942D00`, ra is
+  already `0x08942D04`, so the first load moved one instruction up, to `0x08942CF8`, and the
+  `li a0,6` that was there moved into the delay slot).
+- CE-style test (WriteProcessMemory only, in a fresh PPSSPP process, `ride armor`): data 0x22 →
+  missiles, 0x29 → Spoiled Brat, 0x2C → Infinity Gig, 0x27 → Triple 7; state stayed 3.
+  The same test fails (always Triple 7) in a process where the armor had already fired: a
+  savestate load does not clear the JIT. So the table patches as soon as it is turned on, and
+  the README says to turn it on before the first ride.
+- US: the words at +0x714 are identical (`1000FFFF 00000000 … 34040006 … 34050027 …
+  00402025 … 34060027`, from the `mhx_*` dumps). Live (`mhx_ride_armor_at_right`, walk right
+  into the armor, fire left), fresh US PPSSPP: CE-style writes 0x22 / 0x29 / 0x2C / 0x27 →
+  missiles / Spoiled Brat / Infinity Gig / Triple 7, state 3; then tools/randomizer.py arm 5 / 11 / 14
+  and restore → the same four. Same as JP.
+- tools/randomizer.py switched to the same patch (debugger writes). Live JP test (`ride armor`):
+  arm 5 / 11 / 14 → 0x22 / 0x29 / 0x2C, restore → 0x27; same pictures as the CE-style test.
+- CT: `armor_sync` runs every tick while the randomizer is on (also outside stages), patches
+  again if a savestate load put the original code back, and leaves everything alone if a word
+  is unexpected. Stopping writes 0x27. Offline Lua tests pass (JP + US).
+
