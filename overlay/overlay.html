@@ -6,13 +6,16 @@
 <!--
   OBS: Browser Source, "Local file" = this file. Suggested size 1200 x 72.
   Language: overlay.html?lang=ja / ?lang=zh (default: browser language, fallback English).
-  ?lang=type: descriptive labels "<sub-category> + <boss element>" (e.g. "Laser + Wind").
   Data: vile_stream.js (written by tools/randomizer.py every 200 ms):
     window.rmState={"active":true,"icon":[arm,shoulder,leg],"interval":30000,
-                    "remaining":12345,"maximum":30000,"running":true,"state":"playing"};
+                    "remaining":12345,"maximum":30000,"running":true,"state":"playing",
+                    "homesick":0,"homesickMax":10000};
+  While "homesick" > 0 (L+R Quick Homesick), the bar turns green and counts that buffer down
+  instead; the roll timer waits.
   Icons: icons/<slot>_<NN>.webp (e.g. icons/arm_06.webp). Missing icons show a placeholder badge.
-  Next to each weapon icon: small icons for the 0-2 bosses whose weapons it needs
-  (needs.js + elements/<BOSS>.webp). ?needs=0 hides them.
+  Next to each weapon icon: 0-2 small X1 weapon icons, the weapon's elements: the X-mode
+  weaknesses it hits with a weakness reaction (elements.js + elements/<KEY>.webp; data in
+  docs/vava_damage.md). ?elements=0 hides them (?needs=0 also works).
 -->
 <style>
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -39,6 +42,7 @@ body {
   transition: filter 0.3s;
 }
 .bar-fill.frozen { filter: grayscale(0.7) brightness(0.7); }
+.bar-fill.homesick { background: linear-gradient(90deg, #1a6b3a 0%, #23a04f 55%, #3ccf6a 100%); }
 
 .bar-active {
   position: absolute;
@@ -66,7 +70,7 @@ body {
 .weapon-icon { width: auto; height: 44px; image-rendering: pixelated; }  /* 15x11 sprites, 4x */
 .weapon-icon.has-needs { margin-right: 4px; }
 
-/* bosses the weapon needs: up to 2 small icons stacked */
+/* the weapon's elements: up to 2 small icons stacked */
 .needs {
   display: flex;
   flex-direction: column;
@@ -164,10 +168,11 @@ body {
   </div>
 </div>
 
-<script src="needs.js"></script>
+<script src="elements.js"></script>
 <script>
 var SLOTS = ['arm', 'shoulder', 'leg'];
-var SHOW_NEEDS = new URLSearchParams(location.search).get('needs') !== '0';
+var params      = new URLSearchParams(location.search);
+var SHOW_ELEMENTS = !/^(0|false|no)$/.test(params.get('elements') || params.get('needs') || '');
 var barFill     = document.getElementById('barFill');
 var barActive   = document.getElementById('barActive');
 var barInactive = document.getElementById('barInactive');
@@ -178,6 +183,8 @@ var state     = { active: false };
 var loadedAt  = 0;
 var scriptVer = 0;
 var shown     = [null, null, null];   // last rendered weapon per slot
+var shownRemaining = null;             // what the timer shows; only counts down (see frame())
+var shownMode = null;                  // 'roll' or 'homesick': which countdown the bar shows
 var missingIcon = {};                  // icon files that failed to load
 
 function reloadState() {
@@ -224,7 +231,7 @@ function renderSlot(slot, idx) {
     };
     el.appendChild(img);
   }
-  var needs = SHOW_NEEDS && window.weaponNeeds && (weaponNeeds[SLOTS[slot]] || [])[idx];
+  var needs = SHOW_ELEMENTS && window.weaponElements && (weaponElements[SLOTS[slot]] || [])[idx];
   if (needs && needs.length) {
     if (el.firstChild) el.firstChild.classList.add('has-needs');
     var col = document.createElement('div');
@@ -250,13 +257,28 @@ function frame() {
     barActive.style.display   = 'none';
     barInactive.style.display = 'flex';
     shown = [null, null, null];
+    shownRemaining = null;
   } else {
-    var max       = state.maximum || state.interval || 30000;
+    // L+R Quick Homesick: show its buffer; the roll timer waits meanwhile.
+    var mode      = state.homesick > 0 ? 'homesick' : 'roll';
+    if (mode !== shownMode) { shownMode = mode; shownRemaining = null; }
+    var max       = mode === 'homesick' ? (state.homesickMax || 10000)
+                                        : (state.maximum || state.interval || 30000);
+    var left      = mode === 'homesick' ? state.homesick : state.remaining;
     var elapsed   = state.running === false ? 0 : performance.now() - loadedAt;
-    var remaining = Math.max(0, state.remaining - elapsed);
+    var remaining = Math.min(max, Math.max(0, left - elapsed));
+    // Between file reads the timer counts on with the wall clock. Each read can bring a value
+    // slightly higher (the file is up to 200 ms old; the game runs a bit slower than the wall
+    // clock), which made the seconds flick back and forth. So while running, never count up,
+    // except for a real jump (a new roll restarts the countdown).
+    if (state.running !== false && shownRemaining !== null && remaining < shownRemaining + 1000) {
+      remaining = Math.min(remaining, shownRemaining);
+    }
+    shownRemaining = remaining;
 
     barFill.style.width       = (remaining / max * 100).toFixed(2) + '%';
-    barFill.className         = 'bar-fill' + (state.running === false ? ' frozen' : '');
+    barFill.className         = 'bar-fill' + (mode === 'homesick' ? ' homesick' : '')
+                                + (state.running === false ? ' frozen' : '');
     barActive.style.display   = 'flex';
     barInactive.style.display = 'none';
 

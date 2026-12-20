@@ -18,8 +18,8 @@
       </Hotkeys>
     </CheatEntry>
     <CheatEntry>
-      <ID>4</ID>
-      <Description>"Give items that need Quick Homesick (at stage select)"</Description>
+      <ID>2</ID>
+      <Description>"Refill sub-tanks at stage select"</Description>
       <VariableType>Auto Assembler Script</VariableType>
       <AssemblerScript>[ENABLE]
 // toggle only; the table's Lua script does the work
@@ -27,8 +27,8 @@
 </AssemblerScript>
     </CheatEntry>
     <CheatEntry>
-      <ID>2</ID>
-      <Description>"Refill sub-tanks at stage select"</Description>
+      <ID>4</ID>
+      <Description>"Give items that need Quick Homesick (at stage select)"</Description>
       <VariableType>Auto Assembler Script</VariableType>
       <AssemblerScript>[ENABLE]
 // toggle only; the table's Lua script does the work
@@ -193,6 +193,7 @@ Source of the table's Lua script: ct/vile_randomizer.lua; build the .CT with too
 local INTERVAL_S = 30   -- seconds of actual play between rolls
 local ENERGY_MAX = 32   -- keep the weapon-energy max at least this high while playing (0 = don't touch)
 local ROLL_ON_STAGE_START = true
+local HOMESICK_S = 10   -- L+R during play: Quick Homesick on the shoulder for this many seconds (0 = off)
 
 ---------------------------------------------------------------- constants
 local GAME_ID = "ULJM05043_1.02"
@@ -209,7 +210,12 @@ local A = {                  -- PSP addresses
   HP_MAX       = 0x08A3267F, -- u8, 16 + 2 per life-up (0x08A3267E = byte copy of HP)
   ENERGY_MAX   = 0x08A32680, -- u8
   HUD_EN_LEN   = 0x08A31D82, -- u16 HUD energy bar length (drawing only)
+  ACTION       = 0x08A32345, -- u8 Vile's action; 0x1A = firing the leg weapon
+  PAD_HELD     = 0x08A31870, -- u32 buttons held (PSP bits: SELECT 0x1, L 0x100, R 0x200, ...)
 }
+local PAD_COMBO = 0x0300     -- L + R: unassigned in the game's default key config
+local QUICK_HOMESICK = 11    -- shoulder #11
+local ACT_LEG_FIRING = 0x1A  -- a flamethrower stays here while its flame lasts
 local ST_READY, ST_PLAY, ST_12 = 2, 3, 12
 local IN_STAGE_RAW = { [2]=true, [3]=true, [5]=true, [7]=true, [8]=true, [12]=true }
 local HELD_12_MS = 1000      -- state 12 held this long = stage select / equip screen (short = respawn)
@@ -308,15 +314,22 @@ end
 
 ---------------------------------------------------------------- randomizer (tools/randomizer.py)
 local interval_ms = INTERVAL_S * 1000
-local R = { loadout = nil, remaining = interval_ms, was_in_stage = false, running = false }
+local homesick_max_ms = HOMESICK_S * 1000
+local R = { loadout = nil, remaining = interval_ms, was_in_stage = false, running = false,
+            homesick = 0, rolled_shoulder = nil, combo_held = true }
 
 local function same(a, b) return a and b and a[1] == b[1] and a[2] == b[2] and a[3] == b[3] end
 
+-- A new weapon in every slot: never the one the slot has now.
 local function pick()
-  while true do
-    local n = { math.random(0, 14), math.random(0, 14), math.random(0, 14) }
-    if not same(n, R.loadout) then return n end
+  local n = {}
+  for i = 1, 3 do
+    local old = R.loadout and R.loadout[i]
+    local w = math.random(0, old and 13 or 14)
+    if old and w &gt;= old then w = w + 1 end   -- skip the current weapon
+    n[i] = w
   end
+  return n
 end
 
 local function apply(l)
@@ -325,18 +338,51 @@ local function apply(l)
   R.loadout = l
 end
 
+-- L+R Quick Homesick (playing only): the shoulder becomes Quick Homesick for HOMESICK_S
+-- seconds of play while the roll timer waits, then the rolled shoulder weapon comes back.
+-- A boomerang already thrown flies on and returns after the swap (tested), so the swap back
+-- needs no wait. Returns true while the buffer runs.
+local function homesick_step(dt)
+  if homesick_max_ms &lt;= 0 then return false end
+  local pad = readInteger(base + A.PAD_HELD)
+  local held = pad ~= nil and (pad &amp; PAD_COMBO) == PAD_COMBO
+  local pressed = held and not R.combo_held
+  R.combo_held = held
+  if R.homesick &lt;= 0 then
+    if not pressed or R.loadout[2] == QUICK_HOMESICK then return false end
+    R.rolled_shoulder = R.loadout[2]
+    apply({ R.loadout[1], QUICK_HOMESICK, R.loadout[3] })
+    R.homesick = homesick_max_ms
+    return true
+  end
+  R.homesick = math.max(0, R.homesick - dt)
+  if R.homesick &lt;= 0 then
+    apply({ R.loadout[1], R.rolled_shoulder, R.loadout[3] })
+    R.rolled_shoulder = nil
+  end
+  return true
+end
+
 local function randomizer_step(st, dt)
   R.running = false
   local was_in = R.was_in_stage
   R.was_in_stage = tracker.in_stage
-  if not tracker.in_stage then return end
+  if not tracker.in_stage then
+    -- left the stage during Quick Homesick: give the rolled shoulder back (save copy)
+    if R.homesick &gt; 0 and R.rolled_shoulder and R.loadout then
+      R.loadout = { R.loadout[1], R.rolled_shoulder, R.loadout[3] }
+      wr(A.SAVE_LOADOUT, R.loadout)
+    end
+    R.homesick, R.rolled_shoulder = 0, nil
+    return
+  end
 
   if not was_in and (st == ST_READY or st == ST_PLAY) and ROLL_ON_STAGE_START then
     apply(pick()); R.remaining = interval_ms
     return
   end
   if R.loadout == nil then R.loadout = rd(A.RT_LOADOUT, 3) end
-  if st ~= ST_PLAY then return end
+  if st ~= ST_PLAY then R.combo_held = true; return end   -- L+R held in a menu: wait for a fresh press
   R.running = dt &gt; 0
 
   local rt = rd(A.RT_LOADOUT, 3)
@@ -350,8 +396,15 @@ local function randomizer_step(st, dt)
     if b and b[1] + b[2] * 256 &lt; ENERGY_MAX then wr(A.HUD_EN_LEN, { ENERGY_MAX, 0 }) end
   end
 
-  R.remaining = R.remaining - dt
-  if R.remaining &lt;= 0 then apply(pick()); R.remaining = interval_ms end
+  if homesick_step(dt) then return end   -- the roll timer waits during Quick Homesick
+
+  R.remaining = math.max(0, R.remaining - dt)
+  if R.remaining &lt;= 0 then
+    -- Changing the leg weapon mid-flame leaves Vile stuck flaming: wait until the leg
+    -- weapon has stopped (about 0.5-1 s after the button is released).
+    if rd8(A.ACTION) == ACT_LEG_FIRING then return end
+    apply(pick()); R.remaining = interval_ms
+  end
 end
 
 ---------------------------------------------------------------- helpers
@@ -407,9 +460,10 @@ local function write_stream(active)
   local s
   if active and R.loadout then
     s = string.format('window.rmState={"active":true,"icon":[%d,%d,%d],"interval":%d,"remaining":%d,'
-      .. '"maximum":%d,"running":%s,"state":"%s"};',
+      .. '"maximum":%d,"running":%s,"state":"%s","homesick":%d,"homesickMax":%d};',
       R.loadout[1], R.loadout[2], R.loadout[3], interval_ms, math.max(0, math.floor(R.remaining)),
-      interval_ms, R.running and "true" or "false", tracker.in_stage and "in stage" or "out of stage")
+      interval_ms, R.running and "true" or "false", tracker.in_stage and "in stage" or "out of stage",
+      math.max(0, math.floor(R.homesick)), homesick_max_ms)
   elseif active then
     s = string.format('window.rmState={"active":true,"icon":null,"interval":%d,"remaining":%d,'
       .. '"maximum":%d,"running":false,"state":"waiting"};', interval_ms, interval_ms, interval_ms)
@@ -425,8 +479,10 @@ local function status_text()
   if not R.loadout then return "Vile Randomizer: ON (waiting for a stage)" end
   local names = {}
   for i = 1, 3 do names[i] = WEAPONS[i][R.loadout[i] + 1] or "?" end
-  return string.format("Vile Randomizer: ON  %2ds%s  %s / %s / %s",
-    math.ceil(math.max(0, R.remaining) / 1000), R.running and "" or " (paused)",
+  local hs = R.homesick &gt; 0
+  return string.format("Vile Randomizer: ON  %2ds%s%s  %s / %s / %s",
+    math.ceil(math.max(0, hs and R.homesick or R.remaining) / 1000),
+    hs and " Quick Homesick" or "", R.running and "" or " (paused)",
     names[1], names[2], names[3])
 end
 
@@ -476,6 +532,7 @@ rec_main.OnActivate = function(mr, before)
   if before then return true end
   math.randomseed(os.time())
   R.loadout, R.remaining, R.was_in_stage = nil, interval_ms, false
+  R.homesick, R.rolled_shoulder, R.combo_held = 0, nil, true
   tracker.raw, tracker.held, tracker.in_stage = nil, 0, false
   update_timer()
   write_stream(true)

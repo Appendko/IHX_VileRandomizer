@@ -70,7 +70,12 @@ Verified in v2.0.1 `Windows/MainWindow.cpp` (lines ~91 and ~700). Window class `
 | `0xB11B` GET_MODULE_INFO | name ptr | 0/1/2 | module address / size / active |
 
 Host address = base + PSP address (e.g. base + 0x08A271D0). Use it only at runtime;
-docs keep PSP addresses. Not live-tested yet.
+docs keep PSP addresses. `0xB118` live-tested 2026-12-21: the selector is **lParam** (0 = low,
+1 = high); wParam 1 just returned the low half again.
+
+**JIT and direct writes:** writing game *code* with WriteProcessMemory (as Cheat Engine does) is
+not seen by the JIT once that code has been compiled; a debugger `memory.write` is (it invalidates
+the block). Data writes are fine either way.
 
 ## Tools
 

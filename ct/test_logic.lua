@@ -80,6 +80,8 @@ check(hex(get(0x08A3267A, 3)) == hex(first), "no roll before 30 s")
 run(1.5)
 local second = get(0x08A3267A, 3)
 check(hex(second) ~= hex(first), "roll after 30 s of play: " .. hex(second))
+check(second[1] ~= first[1] and second[2] ~= first[2] and second[3] ~= first[3],
+  "every slot gets a new weapon: " .. hex(first) .. " -> " .. hex(second))
 
 -- in-game pause (state 5) for 40 s: no roll
 set8(0x08A271D0, 5); run(40); set8(0x08A271D0, 3); run(0.2)
@@ -105,6 +107,64 @@ check(hex(get(0x08A271AC, 4)) == "20 20 20 ff", "stage select: owned tanks fille
 set8(0x08A271D0, 2); run(0.1)
 local third = get(0x08A3267A, 3)
 check(hex(third) ~= hex(second), "new stage: fresh roll " .. hex(third))
+
+-- no slot ever repeats its weapon (50 rolls)
+set8(0x08A271D0, 3)
+local repeats, prev = 0, third
+for _ = 1, 50 do
+  run(30.1)
+  local cur = get(0x08A3267A, 3)
+  for i = 1, 3 do if cur[i] == prev[i] then repeats = repeats + 1 end end
+  prev = cur
+end
+check(repeats == 0, "50 rolls: no slot kept its weapon (" .. repeats .. " repeats)")
+
+-- leg weapon firing (action 0x1A): the roll waits until it stops
+local before_fire = get(0x08A3267A, 3)
+set8(0x08A32345, 0x1A); run(29.5)
+check(hex(get(0x08A3267A, 3)) == hex(before_fire), "no roll before 30 s (firing)")
+run(5)
+check(hex(get(0x08A3267A, 3)) == hex(before_fire), "roll waits while the leg weapon fires")
+set8(0x08A32345, 0x01); run(0.1)
+check(hex(get(0x08A3267A, 3)) ~= hex(before_fire), "roll right after the leg weapon stops")
+
+-- L+R Quick Homesick: shoulder #11 for 10 s of play, the roll timer waits, then the shoulder comes back
+local function pad(v) writeInteger(p(0x08A31870), v) end
+local lo = get(0x08A3267A, 3)
+while lo[2] == 11 do run(30.1); lo = get(0x08A3267A, 3) end   -- need a rolled shoulder other than #11
+run(5)                                                         -- about 25 s left on the roll timer
+pad(0x0100); run(0.2); pad(0); run(0.1)
+check(hex(get(0x08A3267A, 3)) == hex(lo), "L alone: nothing")
+pad(0x0300); run(0.1)
+local hs = get(0x08A3267A, 3)
+check(hs[1] == lo[1] and hs[2] == 11 and hs[3] == lo[3], "L+R: shoulder -> Quick Homesick " .. hex(hs))
+check(hex(get(0x08A271B7, 3)) == hex(hs), "L+R: save copy too (a death keeps it)")
+run(2); pad(0); run(0.1)
+check(records[1].Description:find("Quick Homesick") ~= nil, "status: " .. records[1].Description)
+local f = io.open(tmpdir .. "\\fake\\overlay\\vile_stream.js"); local sj = f and f:read("a"); if f then f:close() end
+check(sj and sj:find('"homesick":[1-9]') ~= nil and sj:find('"homesickMax":10000') ~= nil, "stream: homesick countdown")
+set8(0x08A271D0, 5); run(20); set8(0x08A271D0, 3); run(0.1)
+check(get(0x08A3267A, 3)[2] == 11, "in-game pause freezes the Quick Homesick buffer")
+pad(0x0300); run(0.2); pad(0)
+run(7.3)
+check(get(0x08A3267A, 3)[2] == 11, "still Quick Homesick at 9.9 s (second L+R ignored)")
+run(0.3)
+check(hex(get(0x08A3267A, 3)) == hex(lo), "after 10 s: rolled shoulder back " .. hex(get(0x08A3267A, 3)))
+run(24)
+check(hex(get(0x08A3267A, 3)) == hex(lo), "roll timer waited: no roll yet")
+run(1.5)
+local after = get(0x08A3267A, 3)
+check(after[1] ~= lo[1] and after[2] ~= lo[2] and after[3] ~= lo[3], "roll after the remaining 25 s " .. hex(after))
+-- L+R held in a menu, then back to play: needs a fresh press
+lo = after
+while lo[2] == 11 do run(30.1); lo = get(0x08A3267A, 3) end
+set8(0x08A271D0, 5); pad(0x0300); run(0.5); set8(0x08A271D0, 3); run(0.5)
+check(get(0x08A3267A, 3)[2] == lo[2], "L+R held through a menu: no trigger")
+pad(0); run(0.1); pad(0x0300); run(0.1); pad(0)
+check(get(0x08A3267A, 3)[2] == 11, "fresh L+R after the menu: Quick Homesick")
+-- leaving the stage during the buffer gives the rolled shoulder back to the save copy
+set8(0x08A271D0, 12); run(3)
+check(get(0x08A271B7, 3)[2] == lo[2], "left the stage: save copy has the rolled shoulder again")
 
 -- HP lock
 activate(records[3]); set8(0x08A271D0, 3); writeInteger(p(0x08A3262C), 10); run(0.1)

@@ -1,6 +1,6 @@
 # Icon and picture credits
 
-The weapon icons and pictures in `overlay/icons/` and `overlay/pics/` come from the
+The weapon icons and element icons in `overlay/icons/` and `overlay/elements/` come from the
 **Mega Man Knowledge Base** (megaman.fandom.com), whose community content is licensed under
 **CC BY-SA** (https://www.fandom.com/licensing). They are shared here under the same license.
 The game artwork and footage themselves belong to CAPCOM (*Mega Man Maverick Hunter X*).
@@ -60,60 +60,14 @@ renamed to `<slot>_<NN>`.
 
 ## Weapon pictures (`overlay/pics/`)
 
-Gameplay screenshots of each weapon. Changes: shrunk to fit 480×300, converted to WebP, renamed to `<slot>_<NN>`.
-
-| File | Source file on megaman.fandom.com |
-|---|---|
-| `pics/arm_00.webp` | [MHX_Vulcan_CherryBlast.png](https://megaman.fandom.com/wiki/File:MHX_Vulcan_CherryBlast.png) |
-| `pics/arm_01.webp` | [MHX_Vulcan_ZipZapper.png](https://megaman.fandom.com/wiki/File:MHX_Vulcan_ZipZapper.png) |
-| `pics/arm_02.webp` | [MHX_Vulcan_BuckshotDance.png](https://megaman.fandom.com/wiki/File:MHX_Vulcan_BuckshotDance.png) |
-| `pics/arm_03.webp` | [MHX_Vulcan_DistanceNeedler.png](https://megaman.fandom.com/wiki/File:MHX_Vulcan_DistanceNeedler.png) |
-| `pics/arm_04.webp` | [MHX_Vulcan_Triple7.png](https://megaman.fandom.com/wiki/File:MHX_Vulcan_Triple7.png) |
-| `pics/arm_05.webp` | [MHX_Missile_HumerusCrush.png](https://megaman.fandom.com/wiki/File:MHX_Missile_HumerusCrush.png) |
-| `pics/arm_06.webp` | [MHX_Missile_PopcornDemon.png](https://megaman.fandom.com/wiki/File:MHX_Missile_PopcornDemon.png) |
-| `pics/arm_07.webp` | [MHX_Missile_BanzaiBeetle.png](https://megaman.fandom.com/wiki/File:MHX_Missile_BanzaiBeetle.png) |
-| `pics/arm_08.webp` | [MHX_Missile_LostLamb.png](https://megaman.fandom.com/wiki/File:MHX_Missile_LostLamb.png) |
-| `pics/arm_09.webp` | [MHX_Missile_SerotinalBullet.png](https://megaman.fandom.com/wiki/File:MHX_Missile_SerotinalBullet.png) |
-| `pics/arm_10.webp` | [MHX_Punch_GoGetterRight.png](https://megaman.fandom.com/wiki/File:MHX_Punch_GoGetterRight.png) |
-| `pics/arm_11.webp` | [MHX_Punch_SpoiledBrat.png](https://megaman.fandom.com/wiki/File:MHX_Punch_SpoiledBrat.png) |
-| `pics/arm_12.webp` | [MHX_Punch_EgoisticPill.png](https://megaman.fandom.com/wiki/File:MHX_Punch_EgoisticPill.png) |
-| `pics/arm_13.webp` | [MHX_Punch_GoldenRight.png](https://megaman.fandom.com/wiki/File:MHX_Punch_GoldenRight.png) |
-| `pics/arm_14.webp` | [MHX_Punch_InfinityGig.png](https://megaman.fandom.com/wiki/File:MHX_Punch_InfinityGig.png) |
-| `pics/shoulder_00.webp` | [MHX_Cannon_FrontRunner.png](https://megaman.fandom.com/wiki/File:MHX_Cannon_FrontRunner.png) |
-| `pics/shoulder_01.webp` | [MHX_Cannon_TridentLine.png](https://megaman.fandom.com/wiki/File:MHX_Cannon_TridentLine.png) |
-| `pics/shoulder_02.webp` | [MHX_Cannon_Fatboy.png](https://megaman.fandom.com/wiki/File:MHX_Cannon_Fatboy.png) |
-| `pics/shoulder_03.webp` | [MHX_Cannon_FireMurrain.png](https://megaman.fandom.com/wiki/File:MHX_Cannon_FireMurrain.png) |
-| `pics/shoulder_04.webp` | [MHX_Cannon_LongshotGizmo.png](https://megaman.fandom.com/wiki/File:MHX_Cannon_LongshotGizmo.png) |
-| `pics/shoulder_05.webp` | [MHX_Laser_CerebrusPhantom.png](https://megaman.fandom.com/wiki/File:MHX_Laser_CerebrusPhantom.png) |
-| `pics/shoulder_06.webp` | [MHX_Laser_NervousGhost.png](https://megaman.fandom.com/wiki/File:MHX_Laser_NervousGhost.png) |
-| `pics/shoulder_07.webp` | [MHX_Laser_RisingSpecter.png](https://megaman.fandom.com/wiki/File:MHX_Laser_RisingSpecter.png) |
-| `pics/shoulder_08.webp` | [MHX_Laser_StraightNightmare.png](https://megaman.fandom.com/wiki/File:MHX_Laser_StraightNightmare.png) |
-| `pics/shoulder_09.webp` | [MHX_Laser_NecroBurst.png](https://megaman.fandom.com/wiki/File:MHX_Laser_NecroBurst.png) |
-| `pics/shoulder_10.webp` | [MHX_Boomerang_MetalCrescent.png](https://megaman.fandom.com/wiki/File:MHX_Boomerang_MetalCrescent.png) |
-| `pics/shoulder_11.webp` | [MHX_Boomerang_QuickHomesick.png](https://megaman.fandom.com/wiki/File:MHX_Boomerang_QuickHomesick.png) |
-| `pics/shoulder_12.webp` | [MHX_Boomerang_ParasiteSword.png](https://megaman.fandom.com/wiki/File:MHX_Boomerang_ParasiteSword.png) |
-| `pics/shoulder_13.webp` | [MHX_Boomerang_TwoHeadedSlash.png](https://megaman.fandom.com/wiki/File:MHX_Boomerang_TwoHeadedSlash.png) |
-| `pics/shoulder_14.webp` | [MHX_Boomerang_MaroonedTomahawk.png](https://megaman.fandom.com/wiki/File:MHX_Boomerang_MaroonedTomahawk.png) |
-| `pics/leg_00.webp` | [MHX_Napalm_BumpityBoom.png](https://megaman.fandom.com/wiki/File:MHX_Napalm_BumpityBoom.png) |
-| `pics/leg_01.webp` | [MHX_Napalm_RumblingBang.png](https://megaman.fandom.com/wiki/File:MHX_Napalm_RumblingBang.png) |
-| `pics/leg_02.webp` | [MHX_Napalm_SplashHit.png](https://megaman.fandom.com/wiki/File:MHX_Napalm_SplashHit.png) |
-| `pics/leg_03.webp` | [MHX_Napalm_TerritorialPow.png](https://megaman.fandom.com/wiki/File:MHX_Napalm_TerritorialPow.png) |
-| `pics/leg_04.webp` | [MHX_Napalm_BangAwayBomb.png](https://megaman.fandom.com/wiki/File:MHX_Napalm_BangAwayBomb.png) |
-| `pics/leg_05.webp` | [MHX_Ball_DeadstarHug.png](https://megaman.fandom.com/wiki/File:MHX_Ball_DeadstarHug.png) |
-| `pics/leg_06.webp` | [MHX_Ball_PeaceOutRoller.png](https://megaman.fandom.com/wiki/File:MHX_Ball_PeaceOutRoller.png) |
-| `pics/leg_07.webp` | [MHX_Ball_SwordBouqet.png](https://megaman.fandom.com/wiki/File:MHX_Ball_SwordBouqet.png) |
-| `pics/leg_08.webp` | [MHX_Ball_HotIcicle.png](https://megaman.fandom.com/wiki/File:MHX_Ball_HotIcicle.png) |
-| `pics/leg_09.webp` | [MHX_Ball_StubbornCrawler.png](https://megaman.fandom.com/wiki/File:MHX_Ball_StubbornCrawler.png) |
-| `pics/leg_10.webp` | [MHX_Flame_WildHorseKick.png](https://megaman.fandom.com/wiki/File:MHX_Flame_WildHorseKick.png) |
-| `pics/leg_11.webp` | [MHX_Flame_DragonsWrath.png](https://megaman.fandom.com/wiki/File:MHX_Flame_DragonsWrath.png) |
-| `pics/leg_12.webp` | [MHX_Flame_GreenEyedLamp.png](https://megaman.fandom.com/wiki/File:MHX_Flame_GreenEyedLamp.png) |
-| `pics/leg_13.webp` | [MHX_Flame_SeaDragonsRage.png](https://megaman.fandom.com/wiki/File:MHX_Flame_SeaDragonsRage.png) |
-| `pics/leg_14.webp` | [MHX_Flame_BurningDrive.png](https://megaman.fandom.com/wiki/File:MHX_Flame_BurningDrive.png) |
+Our own screenshots of each weapon, taken in PPSSPP (2026-12-21) in one room of the game, cropped to
+3:2 and saved as 480×320 WebP, named `<slot>_<NN>`. Arm and shoulder weapons are fired standing; some
+leg weapons (00, 01, 02, 07, 14) are fired from a short jump. The game footage belongs to CAPCOM.
 
 ## Element icons (`overlay/elements/`)
 
 Weapon icons of the eight X1 bosses (SNES *Mega Man X* menu icons), used as the
-"bosses this weapon needs" markers. Changes: scaled 4× (nearest neighbour), lossless WebP,
+weapon "element" markers (docs/vava_damage.md). Changes: scaled 4× (nearest neighbour), lossless WebP,
 renamed to the boss key used in `docs/vava_weapons.md`.
 
 | File | Source file on megaman.fandom.com |

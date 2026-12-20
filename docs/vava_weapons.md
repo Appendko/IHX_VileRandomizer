@@ -26,8 +26,8 @@ nothing here has been checked against RAM yet. Internal IDs are a hypothesis (se
 - 2 passive extras, auto-equipped once obtained, no energy cost:
   Frozen Castle フローズンキャッスル 冰凍堅城 (half damage; from Chill Penguin) and
   Speed Devil スピードデビル 高速惡魔 (faster movement; from Storm Eagle).
-- Weakness: extra damage depends on where the weapon came from; stunning a boss
-  depends on the weapon's behaviour (not needed for the randomizer).
+- Weakness: see docs/vava_damage.md (MMKB damage chart). The bosses that unlock a weapon often
+  do **not** match the bosses it is strong against; the overlay's element icons follow the chart.
 - Vile mode ends at Sigma Palace stage 3 (boss: Ride Armor + Zero). The intro
   highway boss is X.
 
@@ -116,6 +116,73 @@ Missiles, Rocket Punches / Cannons, Lasers, Cutters / Napalms, Balls, Flamethrow
 Check: ainamk's per-boss "共同入手" (joint unlock) table matches every 2nd-boss
 entry above. The EN wiki's "Boss" column is the boss that grants the weapon (the
 2nd boss where there is one), which agrees in all 45 rows.
+
+## Measured: weapon energy (WE) per shot (2026-12-20)
+
+Measured in the game (PPSSPP, savestate `mid_stage`, WE max 32): energy `0x08A3264C` read
+several times per frame from full energy, one press per weapon (0.15 s) and one 1 s hold,
+everything twice with identical results.
+
+- **Regen: 0.2222 WE per frame** at max 32 = `(max/3 + 16) / 120` per frame (13.3 WE/s;
+  0.156/frame at max 8). It runs every frame, also while firing. Each frame the refill comes
+  first (capped at the max), then the shot is subtracted.
+- A weapon **does not fire** when the energy is below its WE per shot (Necro Burst from 20: nothing).
+- The WE per shot is **not** the equip-screen cost: it is its own value per weapon.
+- Holding the button does not fire again (every weapon: one shot or burst per press), except
+  the flamethrowers, whose flame drains every frame while it burns.
+
+"WE / press" = everything one press uses. Equip-screen cost (ainamk) for comparison.
+
+| Slot | # | Weapon | Cost | WE / press | How |
+|---|---|---|---|---|---|
+| Arm | 0 | Cherry Blast | 2 | 1.6 | |
+| Arm | 1 | Zip Zapper | 8 | 2 | |
+| Arm | 2 | Buckshot Dance | 12 | 2 | |
+| Arm | 3 | Distance Needler | 6 | 4.8 | |
+| Arm | 4 | Triple 7 | 12 | 2 | |
+| Arm | 5 | Humerus Crush | 4 | 3.2 | |
+| Arm | 6 | Popcorn Demon | 6 | 4.8 | |
+| Arm | 7 | Banzai Beetle | 6 | 4.8 | |
+| Arm | 8 | Lost Lamb | 6 | 6 | |
+| Arm | 9 | Serotinal Bullet | 4 | 4.8 | |
+| Arm | 10 | Go-Getter Right | 6 | 8 | |
+| Arm | 11 | Spoiled Brat | 6 | 3.2 | |
+| Arm | 12 | Egoistic Pill | 12 | 16 | |
+| Arm | 13 | Golden Right | 20 | 24 | |
+| Arm | 14 | Infinity Gig | 16 | 20 | |
+| Shoulder | 0 | Front Runner | 2 | 4 | |
+| Shoulder | 1 | Trident Line | 6 | 8 | 3 shots × 2.667, 0.25 s apart |
+| Shoulder | 2 | Fatboy | 10 | 14 | |
+| Shoulder | 3 | Fire Murrain | 8 | 12 | |
+| Shoulder | 4 | Longshot Gizmo | 14 | 18 | 5 shots × 3.6, 0.12 s apart |
+| Shoulder | 5 | Cerberus Phantom | 6 | 8 | |
+| Shoulder | 6 | Nervous Ghost | 8 | 12 | |
+| Shoulder | 7 | Rising Specter | 18 | 20 | |
+| Shoulder | 8 | Straight Nightmare | 14 | 18 | |
+| Shoulder | 9 | Necro Burst | 28 | 32 | the whole bar: fires only from full energy |
+| Shoulder | 10 | Metal Crescent | 4 | 8 | 3 shots × 2.667, 0.25 s apart |
+| Shoulder | 11 | Quick Homesick | 4 | 4 | |
+| Shoulder | 12 | Parasite Sword | 6 | 8 | |
+| Shoulder | 13 | Two Headed Slash | 6 | 8 | |
+| Shoulder | 14 | Marooned Tomahawk | 12 | 16 | |
+| Leg | 0 | Bumpity Boom | 2 | 8 | |
+| Leg | 1 | Rumbling Bang | 12 | 10 | |
+| Leg | 2 | Splash Hit | 8 | 12 | |
+| Leg | 3 | Territorial Pow | 4 | 4 | |
+| Leg | 4 | Bang Away Bomb | 10 | 14 | |
+| Leg | 5 | Deadstar Hug | 4 | 8 | |
+| Leg | 6 | Peace Out Roller | 6 | 8 | |
+| Leg | 7 | Sword Bouquet | 16 | 20 | |
+| Leg | 8 | Hot Icicle | 10 | 14 | |
+| Leg | 9 | Stubborn Crawler | 12 | 10 | |
+| Leg | 10 | Wild Horse Kick | 6 | 16 | flame: 0.4 / frame × 40 frames |
+| Leg | 11 | Dragon's Wrath | 8 | 16–18 | flame: 0.36 / frame × 45–50 frames (longer when held) |
+| Leg | 12 | Green-Eyed Lamp | 10 | 20 | flame: 0.625 / frame × 32 frames |
+| Leg | 13 | Sea Dragon's Rage | 12 | 20 | flame: 0.5 / frame × 40 frames |
+| Leg | 14 | Burning Drive | 16 | 20 | all at once (not per frame) |
+
+Flamethrower drain per frame assumes the regen keeps running during the flame (the drains come
+out as round numbers: 0.4, 0.5, 0.625, so it does). Every flame net-drains energy (drain > 0.222).
 
 ## Discrepancies (verify on the in-game equip screen)
 

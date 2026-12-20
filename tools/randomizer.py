@@ -9,12 +9,27 @@ The timer only runs while playing; it is frozen in every other game state (READY
 pause, dying, respawn, menus, and any state value not yet identified, such as cutscenes or
 the boss-defeat sequence). No value is locked: each write is a one-shot write.
 
+Every slot gets a different weapon than it had before. A roll waits while Vile is firing his
+leg weapon: changing the leg weapon during a flamethrower's flame leaves him stuck flaming
+(docs/findings.md, 2026-12-20).
+
+Quick Homesick on demand: pressing L+R together during play swaps the shoulder weapon to
+Quick Homesick (#11, needed for two items) for 10 s of play. The roll timer pauses meanwhile;
+then the rolled shoulder weapon comes back and the timer continues. L and R are unassigned in
+the game's default key config.
+
+Ride Armor: its vulcan (normally Triple 7, no energy cost) fires the rolled arm weapon. The
+shot type is a constant in the game's code, so the randomizer rewrites two instructions
+(0x08942D00 / 0x08942D28) when the arm weapon changes, and puts Triple 7 back when it stops.
+
 Addresses: docs/memory_map.md.
 
 Usage:
   python tools/randomizer.py                 # 30 s interval
   python tools/randomizer.py --interval 45
   python tools/randomizer.py --energy-max 0  # don't touch the weapon-energy max (default keeps it >= 32)
+  python tools/randomizer.py --homesick 0    # turn the L+R Quick Homesick off (default 10 s)
+  python tools/randomizer.py --keep-armor-vulcan  # the Ride Armor keeps its own Triple 7
 Stop with Ctrl+C.
 """
 from __future__ import annotations
@@ -38,6 +53,17 @@ SAVE_LOADOUT = 0x08A271B7   # u8 x3 arm/shoulder/leg (save/menu copy; read at st
 RT_LOADOUT = 0x08A3267A     # u8 x3 runtime copy (read live)
 ENERGY_MAX = 0x08A32680     # u8 weapon-energy max (refill cap)
 HUD_EN_LEN = 0x08A31D82     # u16 HUD energy bar length (drawing only; set from the real max at stage start)
+PLAYER_ACTION = 0x08A32345  # u8 Vile's action (1 idle, 2-3 walk, 5-7 jump/fall, 0x19 shoulder, 0x1A leg)
+ACT_LEG_FIRING = 0x1A       # firing the leg weapon; a flamethrower stays here while its flame lasts
+PAD_HELD = 0x08A31870       # u32 buttons held (PSP bits: SELECT 0x1, START 0x8, L 0x100, R 0x200, ...)
+PAD_COMBO = 0x0100 | 0x0200 # L + R: unassigned in the default key config
+QUICK_HOMESICK = 11         # shoulder #11
+# Ride Armor vulcan: the shot type is loaded as a constant by two instructions
+# (ori a1,zero,T and ori a2,zero,T). Original T = 0x27 (Triple 7). Arm weapon -> shot type:
+ARMOR_SHOT_CODE = ((0x08942D00, 0x34050000), (0x08942D28, 0x34060000))
+ARMOR_SHOT_ORIG = 0x27
+ARM_SHOT = [0x23, 0x24, 0x25, 0x26, 0x27, 0x22, 0x31, 0x32, 0x33, 0x34,
+            0x28, 0x29, 0x2A, 0x2B, 0x2C]
 
 
 POLL_S = 0.05
@@ -57,7 +83,8 @@ def write_stream(path: Path, state: dict) -> None:
 
 class Randomizer:
     def __init__(self, pp: PPSSPP, interval_s: float, energy_max: int | None,
-                 roll_on_stage: bool, stream: Path, rng: random.Random, log=print):
+                 roll_on_stage: bool, stream: Path, rng: random.Random, log=print,
+                 homesick_s: float = 10.0, armor_vulcan: bool = True):
         self.pp = pp
         self.interval_ms = int(interval_s * 1000)
         self.energy_max = energy_max
@@ -71,12 +98,18 @@ class Randomizer:
         self.tracker = StateTracker()
         self.was_in_stage = False
         self.rolls = 0
+        self.waiting_leg = False
+        self.homesick_max_ms = int(homesick_s * 1000)  # 0 = L+R Quick Homesick off
+        self.homesick_ms = 0.0          # > 0 while the Quick Homesick buffer runs
+        self.rolled_shoulder: int | None = None  # the shoulder weapon to give back
+        self.combo_held = True          # needs a fresh L+R press
+        self.armor_vulcan = armor_vulcan  # Ride Armor fires the rolled arm weapon
+        self.armor_warned = False
 
     def pick(self) -> list[int]:
-        while True:
-            new = [self.rng.randrange(15) for _ in range(3)]
-            if new != self.loadout:  # never "reroll" into the same loadout
-                return new
+        """A new weapon in every slot: never the one the slot has now."""
+        old = self.loadout or [None] * 3
+        return [self.rng.choice([w for w in range(15) if w != old[i]]) for i in range(3)]
 
     def apply(self, loadout: list[int], reason: str, count: bool = True) -> None:
         data = bytes(loadout)
@@ -90,6 +123,30 @@ class Randomizer:
                  f"arm={loadout[0]} shoulder={loadout[1]} leg={loadout[2]}"
                  + ("" if ok else f"  READBACK MISMATCH rt={rt.hex()} save={sv.hex()}"))
 
+    def set_armor_shot(self, shot: int) -> bool:
+        """Write the Ride Armor vulcan's shot type into the two code words (if not there yet).
+        Refuses if the words aren't the expected instructions (other game version / build)."""
+        ok = True
+        for addr, op in ARMOR_SHOT_CODE:
+            word = self.pp.read_u32(addr)
+            if word & 0xFFFFFF00 != op:
+                if not self.armor_warned:
+                    self.log(f"Ride Armor patch skipped: unexpected code {word:#010x} at {addr:#010x}")
+                    self.armor_warned = True
+                return False
+            if word != op | shot:
+                self.pp.write_u32(addr, op | shot)
+                ok = self.pp.read_u32(addr) == op | shot and ok
+        return ok
+
+    def sync_armor(self) -> None:
+        if self.armor_vulcan and self.loadout is not None:
+            self.set_armor_shot(ARM_SHOT[self.loadout[0]])
+
+    def restore_armor(self) -> None:
+        if self.armor_vulcan:
+            self.set_armor_shot(ARMOR_SHOT_ORIG)
+
     def stream_state(self) -> dict:
         icons = self.loadout if self.loadout is not None else None
         return {
@@ -99,6 +156,8 @@ class Randomizer:
             "remaining": max(0, int(self.remaining_ms)),
             "maximum": self.interval_ms,
             "running": self.state == ST_PLAY,
+            "homesick": max(0, int(self.homesick_ms)),
+            "homesickMax": self.homesick_max_ms,
             "state": state_name(self.state) if self.tracker.in_stage or self.state is None
                      else "out of stage",
         }
@@ -112,6 +171,7 @@ class Randomizer:
         was_in, self.was_in_stage = self.was_in_stage, self.tracker.in_stage
         if was_in and not self.tracker.in_stage:
             self.log(f"[{time.strftime('%H:%M:%S')}] out of stage")
+            self.end_homesick_out_of_stage()
 
         if not self.tracker.in_stage:
             return
@@ -128,13 +188,15 @@ class Randomizer:
             self.loadout = list(self.pp.read(RT_LOADOUT, 3))
 
         if st != ST_PLAY:
-            return  # timer frozen
+            self.combo_held = True  # e.g. L+R held in a menu: wait for a fresh press
+            return  # timers frozen
 
         # Something else changed the loadout (e.g. the player loaded a savestate):
         # write ours back so the game and the overlay agree.
         rt = list(self.pp.read(RT_LOADOUT, 3))
         if rt != self.loadout:
             self.apply(self.loadout, f"game had {rt}, e.g. savestate load", count=False)
+        self.sync_armor()  # the arm weapon changed, or a savestate load put the code back
 
         if self.energy_max is not None:
             if self.pp.read_u8(ENERGY_MAX) < self.energy_max:
@@ -144,10 +206,55 @@ class Randomizer:
             if self.pp.read_u16(HUD_EN_LEN) < self.energy_max:
                 self.pp.write_u16(HUD_EN_LEN, self.energy_max)
 
-        self.remaining_ms -= dt_ms
+        if self.homesick_step(dt_ms):
+            return  # the roll timer waits while Quick Homesick is on
+
+        self.remaining_ms = max(0.0, self.remaining_ms - dt_ms)
         if self.remaining_ms <= 0:
+            # Changing the leg weapon mid-flame leaves Vile stuck flaming: wait until the
+            # leg weapon has stopped (about 0.5-1 s after the button is released).
+            if self.pp.read_u8(PLAYER_ACTION) == ACT_LEG_FIRING:
+                if not self.waiting_leg:
+                    self.log(f"[{time.strftime('%H:%M:%S')}] roll waits: leg weapon firing")
+                    self.waiting_leg = True
+                return
+            self.waiting_leg = False
             self.apply(self.pick(), "timer")
             self.remaining_ms = self.interval_ms
+
+
+    def homesick_step(self, dt_ms: float) -> bool:
+        """L+R Quick Homesick (playing only). True while its buffer runs."""
+        if self.homesick_max_ms <= 0:
+            return False
+        held = (self.pp.read_u32(PAD_HELD) & PAD_COMBO) == PAD_COMBO
+        pressed, self.combo_held = held and not self.combo_held, held
+        if self.homesick_ms <= 0:
+            if not pressed:
+                return False
+            if self.loadout[1] == QUICK_HOMESICK:
+                self.log(f"[{time.strftime('%H:%M:%S')}] L+R: shoulder is Quick Homesick already")
+                return False
+            self.rolled_shoulder = self.loadout[1]
+            self.apply([self.loadout[0], QUICK_HOMESICK, self.loadout[2]],
+                       f"L+R: Quick Homesick for {self.homesick_max_ms / 1000:g} s", count=False)
+            self.homesick_ms = float(self.homesick_max_ms)
+            return True
+        # The boomerang already thrown flies on and comes back after the swap (tested), so
+        # the shoulder can be given back at any moment.
+        self.homesick_ms = max(0.0, self.homesick_ms - dt_ms)
+        if self.homesick_ms <= 0:
+            back, self.rolled_shoulder = self.rolled_shoulder, None
+            self.apply([self.loadout[0], back, self.loadout[2]], "Quick Homesick over", count=False)
+        return True
+
+    def end_homesick_out_of_stage(self) -> None:
+        """Left the stage during the buffer: give the rolled shoulder back (save copy)."""
+        if self.homesick_ms > 0 and self.rolled_shoulder is not None and self.loadout:
+            self.loadout[1] = self.rolled_shoulder
+            self.pp.write(SAVE_LOADOUT, bytes(self.loadout))
+            self.log(f"[{time.strftime('%H:%M:%S')}] Quick Homesick cancelled (left the stage)")
+        self.homesick_ms, self.rolled_shoulder = 0.0, None
 
 
 class WrongGame(Exception):
@@ -166,6 +273,10 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--interval", type=float, default=30.0, help="seconds of play per roll (30)")
     ap.add_argument("--energy-max", type=int, default=32, metavar="N",
                     help="keep the weapon-energy max at >= N while playing (default 32; 0 = off)")
+    ap.add_argument("--homesick", type=float, default=10.0, metavar="S",
+                    help="L+R gives Quick Homesick for S seconds of play (default 10; 0 = off)")
+    ap.add_argument("--keep-armor-vulcan", action="store_true",
+                    help="don't change the Ride Armor's vulcan (default: it fires the rolled arm weapon)")
     ap.add_argument("--no-stage-roll", action="store_true",
                     help="don't roll on stage entry (keep the equip-screen loadout until the timer)")
     ap.add_argument("--seed", type=int, default=None)
@@ -176,6 +287,8 @@ def main(argv: list[str]) -> int:
         ap.error("--interval must be >= 1")
     if not 0 <= a.energy_max <= 255:
         ap.error("--energy-max must be 0..255")
+    if a.homesick < 0:
+        ap.error("--homesick must be >= 0")
     if a.energy_max == 0:
         a.energy_max = None
 
@@ -183,6 +296,7 @@ def main(argv: list[str]) -> int:
     rng = random.Random(a.seed)
     print(f"Randomizer on: every {a.interval:g}s of play"
           + (f", energy max >= {a.energy_max}" if a.energy_max else "")
+          + (f", L+R = Quick Homesick for {a.homesick:g}s" if a.homesick else "")
           + ". Ctrl+C to stop.")
     t0 = time.monotonic()
     timed_out = lambda: a.duration is not None and time.monotonic() - t0 >= a.duration
@@ -196,25 +310,32 @@ def main(argv: list[str]) -> int:
                     check_game(pp)
                     if r is None:
                         r = Randomizer(pp, a.interval, a.energy_max, not a.no_stage_roll,
-                                       a.stream, rng)
+                                       a.stream, rng, homesick_s=a.homesick,
+                                       armor_vulcan=not a.keep_armor_vulcan)
                     else:  # reconnected: keep timer and loadout, re-read the state
                         r.pp, r.state = pp, None
                     print("Connected to PPSSPP.")
                     waiting_msg = None
                     last_us = None
                     last_stream = 0.0
-                    while not timed_out():
-                        now = time.monotonic()
-                        # Count emulated time, so pausing PPSSPP itself (or a debugger
-                        # pause) freezes the timer. Clamp jumps from savestate loads.
-                        us = pp.cpu_status()["us"]
-                        dt = 0.0 if last_us is None else min(max(us - last_us, 0) / 1000, 200.0)
-                        last_us = us
-                        r.step(dt)
-                        if now - last_stream >= STREAM_S:
-                            write_stream(a.stream, r.stream_state())
-                            last_stream = now
-                        time.sleep(max(0.0, POLL_S - (time.monotonic() - now)))
+                    try:
+                        while not timed_out():
+                            now = time.monotonic()
+                            # Count emulated time, so pausing PPSSPP itself (or a debugger
+                            # pause) freezes the timer. Clamp jumps from savestate loads.
+                            us = pp.cpu_status()["us"]
+                            dt = 0.0 if last_us is None else min(max(us - last_us, 0) / 1000, 200.0)
+                            last_us = us
+                            r.step(dt)
+                            if now - last_stream >= STREAM_S:
+                                write_stream(a.stream, r.stream_state())
+                                last_stream = now
+                            time.sleep(max(0.0, POLL_S - (time.monotonic() - now)))
+                    finally:
+                        try:
+                            r.restore_armor()  # the armor gets its Triple 7 back
+                        except Exception:
+                            pass
             except (PPSSPPError, OSError, WrongGame, ConnectionClosed) as e:
                 write_stream(a.stream, {"active": False})
                 msg = str(e) or type(e).__name__

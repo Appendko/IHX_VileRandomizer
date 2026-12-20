@@ -73,8 +73,9 @@ Values are *cleared save* / *new-playthrough save* unless stated.
 | Address | Offset | Type | Meaning | How verified |
 |---|---|---|---|---|
 | `0x08A32262..65` | −0xBE | u8 ×4 | **Sub-tanks, pause-menu working copy.** Opening the pause menu copies save `0x08A271AC` → here; using a tank changes only this copy (used tank removed, the rest shift left); closing the menu copies it back to the save copy. Stage start does **not** touch it | Menu open: `11000000` → `20100800`; use tank 1 → `10080000`; close → save `10080000` |
+| `0x08A32345` | +0x25 | u8 | **Vile's action**: 01 idle, 02/03 walk, 05/06/07 jump/fall, 07 arm fire, 19 shoulder fire, **1A leg fire** (a flamethrower stays 1A while its flame lasts). Changing the leg weapon while 1A leaves him stuck flaming | Logged per action and per leg weapon; stuck test (docs/findings.md, 2026-12-20) |
 | `0x08A3262C` | +0x30C | u32 | Player **HP**, 32 = full. Writing 0 kills Vile | Write 4 → HUD bar 4; write 0 → death + respawn |
-| `0x08A3264C` | +0x32C | f32 | Current **weapon energy**, one pool for all 3 slots. Firing subtracts the cost (Necro Burst: 32 → 2.67); refill per tick = `(max/3 + 16) * dt/120`, capped at max (~14/s at max 32) | HUD code reads it; write breakpoint caught the refill code |
+| `0x08A3264C` | +0x32C | f32 | Current **weapon energy**, one pool for all 3 slots. Firing subtracts the weapon's WE per shot (its own value, not the equip cost; table in docs/vava_weapons.md; Necro Burst takes all 32). Refill per frame = `(max/3 + 16) / 120` (0.2222 at max 32), every frame, before the shot, capped at max | HUD code reads it; write breakpoint caught the refill code |
 | `0x08A3267A` | +0x35A | u8 | **Runtime arm weapon**, read live: a write changes the weapon fired and the HUD icon at once | All 15 values fired |
 | `0x08A3267B` | +0x35B | u8 | **Runtime shoulder weapon** | All 15 values fired |
 | `0x08A3267C` | +0x35C | u8 | **Runtime leg weapon** | All 15 values fired |
@@ -116,6 +117,18 @@ runtime copy during play.
 
 ---
 
+## 3b. Controller input (read only)
+
+| Address | Type | Meaning | How verified |
+|---|---|---|---|
+| `0x08A31870` | u32 | **Buttons held**, PSP bit layout: SELECT 0x1, START 0x8, up 0x10, right 0x20, down 0x40, left 0x80, **L 0x100, R 0x200**, △ 0x1000, ○ 0x2000, × 0x4000, □ 0x8000. Physical buttons (before the game's key config) | Held SELECT / L / R / START through the debugger: only these bits set, cleared on release. `0x08A31874` is the same value; `0x08A31AA8`/`AC` hold it about one frame earlier |
+
+In-stage use (default key config, checked 2026-12-20): × jump, □ arm, ○ leg, △ shoulder,
+**L and R unassigned** ("何も割当てない"), SELECT opens the options menu (state 3 → 5; a second
+SELECT closes it: 6 → 3). The randomizer uses L + R together for Quick Homesick.
+
+---
+
 ## 4. Other addresses seen in diffs (meaning unknown)
 
 | Address | Observed |
@@ -136,6 +149,22 @@ runtime copy during play.
 | `0x0881E690..0x0881E6CC` | HUD: energy display `trunc(player+0x32C + 0.8)` → HUD+0x24/+0x26 |
 | `0x0881E6D8..0x0881E6FC` | HUD: HP bar steps HUD+0x1E toward HUD+0x1C (calls `0x08915EC0` with `0x089F1C60`, probably a sound) |
 | `0x088418A8..0x08841920` | Weapon energy refill (`lbu 0x360(s0)` = max; skipped when player+0x69 == 0) |
+| `0x0883B90C` / `0x0883B910` | On-foot fire: writes the weapon's **shot type** to player+0x3D2 and a slot code to +0x3D3 |
+| `0x0883C550` | On-foot shot spawn `(player, …)`: `0x0880689C(6, player+0x3D2)` → class, constructs the shot, shot+0x68 = 6, +0x69 = shot type, +0x6B = 0; then subtracts WE (tables at `0x089AEFF0` / `0x089AF030` / `0x089AF078` by slot) |
+| `0x0880689C` | Class lookup `(category, id)`; category 6 = shots |
+| **`0x08942D00`** | **Ride Armor vulcan: `ori a1,zero,0x27`** = shot type passed to `0x0880689C` (original word `0x34050027`) |
+| **`0x08942D28`** | **Ride Armor vulcan: `ori a2,zero,0x27`** = shot type stored in shot+0x69 (original `0x34060027`). The armor sets shot+0x6B = 1 and charges no WE |
+
+### Shot types (category 6), per weapon (logged at `0x0880689C`, 2026-12-21)
+
+| Slot | #0 | #1 | #2 | #3 | #4 | #5 | #6 | #7 | #8 | #9 | #10 | #11 | #12 | #13 | #14 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Arm | 23 | 24 | 25 | 26 | **27** | 22 | 31 | 32 | 33 | 34 | 28 | 29 | 2A | 2B | 2C |
+| Shoulder | 20 | 35 | 36 | 37 | 38 | 3E | 3F | 40 | 41 | 42 | 3A | 39 | 3B | 3C | 3D |
+| Leg | 21 | 2D | 2E | 2F | 30 | 43 | 44 | 45 | 46 | 47 | 48 | 49 | 4A | 4B | 4C |
+
+Arm #4 (Triple 7) = 0x27 = the Ride Armor's vulcan. Some weapons spawn more than one shot per
+press (shoulder #1/#10/#13 ×2, #4 ×4; flamethrowers ×3).
 
 ---
 

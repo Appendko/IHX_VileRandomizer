@@ -4,16 +4,26 @@
 <meta charset="UTF-8">
 <title>IHX Vile Weapon Randomizer — weapon cards</title>
 <!--
-  OBS: Browser Source, "Local file" = this file. Suggested size 1000 x 260 (scale freely in OBS).
-  Shows a card (gameplay picture + icon + name) for each slot whose weapon just changed,
-  then fades them out. Reads the same vile_stream.js as overlay.html.
+  OBS: Browser Source, "Local file" = this file. Size 340 x 330 (scale freely in OBS).
+  On every roll, deals the three new weapons as cards (arm, shoulder, leg), one per second,
+  each card covering most of the one before, like a dealer dealing poker cards. The stack
+  stays for a moment, then fades out. Reads the same vile_stream.js as overlay.html.
+  When only some slots change (L+R Quick Homesick, and the shoulder weapon coming back after
+  it), only those cards are dealt.
   URL options (combine with &):
-    ?hold=5        seconds a card stays visible (default 5)
-    ?mode=always   keep all three cards visible instead of popping up
+    ?deal=1        seconds between cards (default 1)
+    ?hold=2        seconds the full stack stays after the last card (default 2)
+    ?mode=always   keep the stack visible until the next roll instead of fading it out
     ?lang=ja|zh    names in Japanese / Chinese (default: browser language, fallback English)
-    ?lang=type     descriptive labels, e.g. "Laser + Wind" (overlay/weapons.type.js)
-    ?needs=0       hide the small icons of the bosses each weapon needs (needs.js, elements/)
-  Pictures: pics/<slot>_<NN>.webp; credits in CREDITS.md.
+    ?elements=0    hide the small X1 weapon icons of each weapon's elements (elements.js,
+                   elements/; data in docs/vava_damage.md). ?needs=0 also works.
+    ?stats=0       hide the Power / WE bars
+  Card colour per slot = the PSP button that fires it (default key config): □ arm pink,
+  △ shoulder green, ○ leg red.
+  Bars (stats.js, from tools/make_weapon_data.py): POWER = base damage per hit (1 block each,
+  6 blocks); WE = weapon energy one press uses (1 block per 4 WE, rounded up, 8 blocks = 32).
+  Pictures: pics/<slot>_<NN>.webp, cropped to the card so all of Vile stays in view (crops.js,
+  from tools/make_pic_crops.py); credits in CREDITS.md.
 -->
 <style>
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -24,132 +34,209 @@ body {
   overflow: hidden;
 }
 
-.row {
-  display: flex;
-  gap: 20px;
-  padding: 10px;
+#table {
+  position: relative;
+  width: 340px;
+  height: 330px;
+  transition: opacity 0.6s ease;
 }
+#table.gone { opacity: 0; }
 
 .card {
-  width: 320px;
-  flex-shrink: 0;
-  border-radius: 8px;
+  position: absolute;
+  top: 30px;
+  width: 240px;
+  height: 270px;
+  border-radius: 12px;
   overflow: hidden;
   background: #160f23;
-  border: 2px solid #6a28c0;
-  box-shadow: 0 4px 14px rgba(0,0,0,0.6);
+  border: 3px solid var(--bd);
+  box-shadow: 0 6px 18px rgba(0,0,0,0.65);
+  display: flex;
+  flex-direction: column;
   opacity: 0;
-  transform: translateY(24px) scale(0.96);
-  transition: opacity 0.35s ease, transform 0.35s ease;
+  /* off the table, up and to the right: the dealer's hand */
+  transform: translate(260px, -300px) rotate(30deg);
+  transition: opacity 0.15s linear, transform 0.45s cubic-bezier(0.2, 0.8, 0.3, 1);
 }
-.card.show {
-  opacity: 1;
-  transform: none;
-}
+/* each card covers about 90% of the one before it */
+.card.c0 { left: 22px; z-index: 1; --rest: rotate(-5deg); }
+.card.c1 { left: 46px; z-index: 2; --rest: rotate(-1deg); }
+.card.c2 { left: 70px; z-index: 3; --rest: rotate(3deg); }
+/* slot colours = the PSP button that fires the slot: □ pink, △ green, ○ red */
+.c0 { --bd: #ffb3d9; --l1: #8c2a63; --l2: #c2448a; }
+.c1 { --bd: #a8f0cf; --l1: #1d6b4a; --l2: #2c9c6b; }
+.c2 { --bd: #ffb3b3; --l1: #8c2323; --l2: #c23b3b; }
+.card.dealt { opacity: 1; transform: var(--rest); }
 @media (prefers-reduced-motion: reduce) {
-  .card { transition: opacity 0.2s linear; transform: none; }
+  .card { transition: opacity 0.2s linear; transform: var(--rest); }
 }
 
 .pic {
-  width: 100%;
-  height: 200px;
+  position: relative;
+  height: 160px;
+  flex-shrink: 0;
   background: #0b0712;
-  display: flex;
-  align-items: center;
-  justify-content: center;
 }
-.pic img {
-  max-width: 100%;
-  max-height: 100%;
-  object-fit: contain;
+.pic > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;      /* crop the gameplay picture to the card */
+  object-position: center;
+  display: block;
+}
+/* where to crop: per picture from crops.js (keeps all of Vile in view); these are fallbacks */
+.c0 .pic > img { object-position: 35% 50%; }
+.c2 .pic > img { object-position: 50% 25%; }
+.needs {                  /* the weapon's elements, over the picture's top-right corner */
+  position: absolute; top: 6px; right: 6px;
+  display: flex; gap: 4px;
+}
+.needs img {
+  width: 36px; height: 36px;
+  image-rendering: pixelated;
+  filter: drop-shadow(0 2px 4px rgba(0,0,0,0.9));
 }
 
 .label {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 4px 12px 6px;
+  background: linear-gradient(160deg, var(--l1) 0%, var(--l2) 100%);
+  border-top: 2px solid var(--bd);
+}
+.label .slot {
+  font-size: 13px;
+  font-weight: 600;
+  color: rgba(255,255,255,0.85);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  margin-bottom: 4px;
+}
+.label .line {
   display: flex;
   align-items: center;
-  height: 44px;
-  padding: 0 10px;
-  background: linear-gradient(90deg, #4a1a8c 0%, #6a28c0 100%);
+  min-width: 0;
 }
 .label .icon {
   height: 33px;          /* 15x11 sprite, 3x */
   width: auto;
   image-rendering: pixelated;
-  margin-right: 8px;
+  margin-right: 10px;
   flex-shrink: 0;
 }
-.pic { position: relative; }
-.needs {                      /* bosses the weapon needs, over the picture's top-right corner */
-  position: absolute; top: 6px; right: 6px;
-  display: flex; gap: 4px;
-}
-.needs img {
-  width: 40px; height: 40px;
-  image-rendering: pixelated;
-  filter: drop-shadow(0 2px 4px rgba(0,0,0,0.9));
-}
-.label .slot {
-  font-size: 13px;
+.label .slot svg { width: 11px; height: 11px; margin-right: 6px; vertical-align: -1px; }
+/* Power / WE blocks */
+.bars {
+  display: grid;
+  grid-template-columns: 50px 1fr;
+  row-gap: 3px;
+  margin-top: 6px;
+  font-size: 11px;
   font-weight: 600;
-  color: #cdb6ff;
-  margin-right: 8px;
-  flex-shrink: 0;
-  letter-spacing: 0.04em;
+  color: rgba(255,255,255,0.85);
+  align-items: center;
 }
+.bar { display: flex; gap: 3px; min-width: 0; }
+.bar i { flex: 1; height: 10px; border-radius: 2px; background: rgba(0,0,0,0.3); }   /* stretch to the card width */
+.bar.power i.on { background: #ffd34d; }
+.bar.we i.on { background: #7fd8ff; }
 .label .name {
-  font-size: 18px;
+  font-size: 19px;
   font-weight: 700;
+  line-height: 1.15;
   color: #f2e9ff;
   text-shadow: 0 1px 4px rgba(0,0,0,0.9);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 </style>
 </head>
 <body>
-<div class="row" id="row"></div>
+<div id="table"></div>
 
-<script src="needs.js"></script>
+<script src="elements.js"></script>
+<script src="stats.js"></script>
+<script src="crops.js"></script>
 <script>
 var SLOTS = ['arm', 'shoulder', 'leg'];
 var params = new URLSearchParams(location.search);
-var HOLD_MS = Math.max(1, parseFloat(params.get('hold')) || 5) * 1000;
+function seconds(name, dflt) {
+  var v = parseFloat(params.get(name));
+  return (isFinite(v) && v >= 0 ? v : dflt) * 1000;
+}
+var DEAL_MS = seconds('deal', 1);
+var HOLD_MS = seconds('hold', 2);
 var ALWAYS = params.get('mode') === 'always';
-var SHOW_NEEDS = params.get('needs') !== '0';
+var SHOW_ELEMENTS = !/^(0|false|no)$/.test(params.get('elements') || params.get('needs') || '');
+var SHOW_STATS = !/^(0|false|no)$/.test(params.get('stats') || '');
+var BUTTONS = [   // PSP button symbols for the slots, drawn so they all have the same size
+  '<rect x="1.5" y="1.5" width="9" height="9"/>',
+  '<polygon points="6,1.2 11,10.3 1,10.3"/>',
+  '<circle cx="6" cy="6" r="4.6"/>'];
+var POWER_BLOCKS = 6, WE_BLOCKS = 8, WE_PER_BLOCK = 4;
 
+var table;
 var state = { active: false };
 var scriptVer = 0;
-var shown = [null, null, null];   // weapon index currently on each card
-var hideTimers = [0, 0, 0];
+var dealtKey = null;     // loadout the cards show, e.g. "3,11,14"
+var dealtLoadout = null;
+var timers = [];
 var cards = [];
 
 function pad2(n) { return (n < 10 ? '0' : '') + n; }
 
 function buildCards() {
-  var row = document.getElementById('row');
+  table = document.getElementById('table');
   for (var i = 0; i < 3; i++) {
     var c = document.createElement('div');
-    c.className = 'card';
+    c.className = 'card c' + i;
     c.innerHTML =
       '<div class="pic"><img alt=""><div class="needs"></div></div>' +
-      '<div class="label"><img class="icon" alt=""><span class="slot"></span><span class="name"></span></div>';
-    c.querySelector('.slot').textContent = (weaponNames.slots || SLOTS)[i];
-    row.appendChild(c);
+      '<div class="label"><span class="slot"></span>' +
+      '<div class="line"><img class="icon" alt=""><span class="name"></span></div>' +
+      (SHOW_STATS ? '<div class="bars"><span>POWER</span>' + blocks('power', POWER_BLOCKS) +
+                    '<span>WE</span>' + blocks('we', WE_BLOCKS) + '</div>' : '') +
+      '</div>';
+    var slotEl = c.querySelector('.slot');
+    slotEl.innerHTML = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8">' +
+                       BUTTONS[i] + '</svg>';
+    slotEl.appendChild(document.createTextNode((weaponNames.slots || SLOTS)[i]));
+    table.appendChild(c);
     cards.push(c);
   }
+}
+
+function blocks(kind, n) {
+  var h = '<div class="bar ' + kind + '">';
+  for (var k = 0; k < n; k++) h += '<i></i>';
+  return h + '</div>';
+}
+
+function setBlocks(card, kind, on) {
+  var cells = card.querySelectorAll('.bar.' + kind + ' i');
+  for (var k = 0; k < cells.length; k++) cells[k].classList.toggle('on', k < on);
 }
 
 function fill(slot, idx) {
   var c = cards[slot];
   var file = SLOTS[slot] + '_' + pad2(idx) + '.webp';
-  c.querySelector('.pic > img').src = 'pics/' + file;
+  var pic = c.querySelector('.pic > img');
+  pic.src = 'pics/' + file;
+  var crop = window.picCrops && picCrops[SLOTS[slot] + '_' + pad2(idx)];
+  pic.style.objectPosition = crop ? crop[0] + '% ' + crop[1] + '%' : '';
   c.querySelector('.icon').src = 'icons/' + file;
   c.querySelector('.name').textContent = (weaponNames[SLOTS[slot]] || [])[idx] || '—';
+  var st = window.weaponStats && (weaponStats[SLOTS[slot]] || [])[idx];
+  if (SHOW_STATS) {
+    setBlocks(c, 'power', st ? Math.min(POWER_BLOCKS, st.power) : 0);
+    setBlocks(c, 'we', st ? Math.min(WE_BLOCKS, Math.ceil(st.we / WE_PER_BLOCK)) : 0);
+  }
   var box = c.querySelector('.needs');
   box.innerHTML = '';
-  var needs = SHOW_NEEDS && window.weaponNeeds && (weaponNeeds[SLOTS[slot]] || [])[idx];
+  var needs = SHOW_ELEMENTS && window.weaponElements && (weaponElements[SLOTS[slot]] || [])[idx];
   (needs || []).forEach(function(boss) {
     var e = document.createElement('img');
     e.src = 'elements/' + boss + '.webp';
@@ -159,35 +246,54 @@ function fill(slot, idx) {
   });
 }
 
-function show(slot) {
-  cards[slot].classList.add('show');
-  clearTimeout(hideTimers[slot]);
-  if (!ALWAYS) {
-    hideTimers[slot] = setTimeout(function() { cards[slot].classList.remove('show'); }, HOLD_MS);
-  }
+function later(ms, fn) { timers.push(setTimeout(fn, ms)); }
+
+function clearTable() {
+  timers.forEach(clearTimeout);
+  timers = [];
+  cards.forEach(function(c) { c.classList.remove('dealt'); });
 }
 
-function hideAll() {
-  for (var i = 0; i < 3; i++) {
-    clearTimeout(hideTimers[i]);
-    cards[i].classList.remove('show');
+// Collect the cards, then deal the changed slots (arm, shoulder, leg order) one by one;
+// hold; fade out. With ?mode=always the unchanged cards stay on the table.
+function deal(loadout, slots) {
+  if (ALWAYS) {
+    timers.forEach(clearTimeout);
+    timers = [];
+    slots.forEach(function(i) { cards[i].classList.remove('dealt'); });
+  } else {
+    clearTable();
+  }
+  table.classList.remove('gone');
+  slots.forEach(function(i) {
+    fill(i, loadout[i]);
+    // a card dealt alone onto the kept stack lands on top; a full deal restores the order
+    cards[i].style.zIndex = ALWAYS && slots.length < 3 ? 10 : '';
+  });
+  if (slots.length === 3) cards.forEach(function(c) { c.style.zIndex = ''; });
+  cards.forEach(function(c) { void c.offsetWidth; });   // restart the transitions
+  slots.forEach(function(i, k) {
+    later(k * DEAL_MS + 30, function() { cards[i].classList.add('dealt'); });
+  });
+  if (!ALWAYS) {
+    var fadeAt = (slots.length - 1) * DEAL_MS + 450 + HOLD_MS;   // last card lands, then the hold
+    later(fadeAt, function() { table.classList.add('gone'); });
+    later(fadeAt + 700, clearTable);
   }
 }
 
 function update() {
   if (!state.active || !state.icon) {
-    hideAll();
-    shown = [null, null, null];
+    if (dealtKey !== null) { clearTable(); dealtKey = null; dealtLoadout = null; }
     return;
   }
-  for (var i = 0; i < 3; i++) {
-    var idx = state.icon[i];
-    if (idx === null || idx === undefined) continue;
-    if (idx !== shown[i]) {
-      fill(i, idx);
-      shown[i] = idx;
-      show(i);
-    }
+  var key = state.icon.join(',');
+  if (key !== dealtKey) {
+    var prev = dealtLoadout;
+    var slots = [0, 1, 2].filter(function(i) { return !prev || prev[i] !== state.icon[i]; });
+    dealtKey = key;
+    dealtLoadout = state.icon.slice();
+    deal(state.icon, slots);
   }
 }
 

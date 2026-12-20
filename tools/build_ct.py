@@ -98,8 +98,8 @@ def build() -> str:
 
     entries = (toggle(1, "-- press CTRL-A to start --", hotkey=(17, 65))
                # display order; the Lua script finds records by ID, not by position
-               + toggle(4, "Give items that need Quick Homesick (at stage select)")
                + toggle(2, "Refill sub-tanks at stage select")
+               + toggle(4, "Give items that need Quick Homesick (at stage select)")
                + toggle(3, "Keep HP full (testing)")
                + group)
     lua = LUA.read_text(encoding="utf-8")

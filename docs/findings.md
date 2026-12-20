@@ -150,3 +150,102 @@ tank slots fill in pickup order.
 | Lives 0 + HP 0 → game over → stage select (12) | Gave at once: B4 00 → 80, B5 04 → 0C, tanks 20 ff ff ff → 20 20 ff ff |
 | Enter Spark Mandrill from there | HP 18 / max (0x08A3267F) 18, HUD bar 18: the life-up applies at stage start |
 | Set the bit mid-stage with the item on screen | Item stays visible (already spawned). Whether a set bit stops it spawning at stage start: not checked yet |
+
+## 2026-12-20 — Flamethrower stuck after a roll (user report from a full run)
+
+User: with a flamethrower on the leg, a roll that changes the leg weapon while it fires often
+leaves Vile stuck flaming until he is hit or gets another flamethrower. Savestate
+`begin_stage_loadout_1` (leg = Burning Drive).
+
+| Action | Result |
+|---|---|
+| Hold ○ (Burning Drive), write leg = 0 (Bumpity Boom) mid-flame, release ○ | Reproduced: still flaming 1.8 s later, energy empty, holding right doesn't move him |
+| Diff player object idle vs flaming vs stuck | `0x08A32345` (player+0x25) 01 → **1A** while flaming and stays 1A when stuck (also +0x26/+0x27, +0xDC, +0x3D2..+0x3E2) |
+| Log `0x08A32345` per action | Idle 01; walk 02, 03; jump 05, 06, 07; arm 07; shoulder **19**; leg **1A** (all 15 leg weapons). Non-flame leg weapons: back to 01 within the hold; flamethrowers 10–13: 1A until ~0.5–1 s after release or ~1.5 s of flame. Jump + leg: 05 1A 06 07 |
+| Switch mid-flame in the air | Stuck too (1A stays) |
+| Switch 0.5 s after release, flame not over yet (still 1A) | Stuck |
+| Wait until `0x08A32345` ≠ 1A, then switch (all 5 flamethrowers) | Not stuck: walks right (02 03), the new leg weapon fires and ends normally (1A → 01) |
+| tools/randomizer.py with the fix, interval 2 s, timer runs out mid-flame | Log "roll waits: leg weapon firing" at 2.09 s, flame ends 2.61 s, roll at 2.72 s; walking works after |
+
+Conclusion: the game leaves the leg-firing action only through the current leg weapon's code,
+so changing the leg weapon while the action is 1A strands it. The randomizer (Python + CT) now
+holds a due roll while `0x08A32345 == 0x1A` and rolls as soon as it isn't.
+
+## 2026-12-20 — Quick Homesick on L + R (design B2, user's choice)
+
+Design: L + R during play → shoulder = Quick Homesick (#11) for 10 s of play, roll timer
+paused, then the rolled shoulder comes back. Savestate `mid_stage` (loadout 04 04 0B).
+
+| Action | Result |
+|---|---|
+| Diff RAM with SELECT / L / R / START held vs none | `0x08A31870` (and copies) = PSP button bits: 0x1, 0x100, 0x200, 0x8 |
+| Hold L, R, SELECT, ○, △, □ in turn; log action + state | L, R: nothing (action stays 01). SELECT: state 3 → 4 → 5, options menu. ○ 1A, △ 19, □ 07 |
+| Key config screen (options menu → キーコンフィグ) | L and R: "何も割当てない" (nothing assigned) |
+| Write shoulder 11 mid-stage, press △ | Quick Homesick thrown, HUD icon changes at once |
+| Swap shoulder 11 → 4 while the boomerang flies (0.1 s and 0.3 s after the throw) | The boomerang flies on and comes back exactly as without a swap (screenshots side by side); △ then fires shoulder 4 normally; walking normal |
+| Swap 4 → 11 while shoulder 4 fires | No problem; next △ throws Quick Homesick |
+| tools/randomizer.py --interval 6 --homesick 3, L + R at 2 s | Shoulder 9 → 11 at once (runtime + save), roll timer stays at 4 s, back to 9 after ~3.2 s, timer goes on from 4 s; a second L + R during the buffer ignored; L alone nothing |
+| ct/test_logic.lua (simulated) | L + R, pause freezes the buffer, second press ignored, timer waits, L + R held through a menu needs a fresh press, leaving the stage restores the save copy: all pass |
+
+Conclusion: the projectile doesn't depend on the shoulder slot, so the buffer can end at any
+moment (no wait like the leg-firing fix). Done in tools/randomizer.py (`--homesick`, default
+10 s), the CT (`HOMESICK_S = 10`), overlay.html (green 10 s countdown) and cards.html (only
+changed cards are dealt).
+
+## 2026-12-20 — Weapon energy per shot, all 45 weapons
+
+Read `0x08A3264C` (f32) several times per frame while the game runs, from full energy
+(max 32), for a 0.15 s press and a 1 s hold of every weapon, two full passes: identical.
+(Frame stepping with `cpu.runUntilTime` was unreliable in a loop: sometimes the CPU kept
+running. Not needed: the regen makes every frame visible.)
+
+| Check | Result |
+|---|---|
+| Energy 5 → full, no firing | +0.2222 every frame = `(32/3 + 16) / 120` |
+| Cherry Blast from 32 / from 20 | −1.6 / −1.378: the frame's refill comes first (capped), then the shot |
+| Necro Burst from 20 | does not fire |
+| All 45 | table in docs/vava_weapons.md; values ≠ equip-screen costs |
+
+Correction: the old note "Necro Burst: 32 → 2.67" was a read about 12 frames after the shot
+(12 × 0.222 = 2.67); Necro Burst takes the whole 32.
+
+
+## 2026-12-21 — Ride Armor vulcan: where its weapon comes from
+
+Savestate `ride armor` (Sting Chameleon stage, Vile in his armor). In the armor: □ punch,
+△ vulcan, ○ dash; no WE spent.
+
+- Log breakpoints: on foot, firing reads the arm slot at `0x0883C60C` (the WE step of the
+  spawn function `0x0883C550`), which spawns via `0x0880689C(6, shot type)`. In the armor,
+  nothing writes player+0x3D2/0x3D3; `0x0880689C` is called 23× in 0.4 s with `(6, 0x27)` from
+  `0x08942D04`.
+- Mapped the shot type of all 45 weapons (table in memory_map.md §5): 0x27 = arm #4 Triple 7.
+- The armor code loads the type as a constant: `0x08942D00 ori a1,zero,0x27` and
+  `0x08942D28 ori a2,zero,0x27`.
+- **Code patch test** (from the savestate; a savestate load restores the original words, verified):
+  wrote both instructions with another type, held left + △ for ~0.6 s.
+  - All 15 arm types (0x22–0x2C, 0x31–0x34): fire left correctly at the vulcan rate, no WE;
+    missiles explode, Popcorn Demon splits, punches fly / return. No crash, state stays 3.
+  - Shoulder 0x20/0x35/0x3A, leg 0x21/0x2F: fire or spawn to the **right** (backwards; they seem to
+    use Vile's own facing, not the armor's). 0x42 Necro Burst fills the screen; 0x39 goes both
+    ways; leg 0x44 pillar / 0x48 flamethrower go left; 0x4C engulfs the armor. No crash either.
+- Conclusion: the armor's weapon can be changed by a 2-word code write; arm types behave
+  properly, shoulder/leg types are glitchy (direction) but stable in this short test.
+
+## 2026-12-21 — Ride Armor fires the rolled arm weapon (Python)
+
+- tools/randomizer.py writes the two code words (`ori aN,zero,T`, T = arm shot type) through the
+  debugger API whenever they differ from the rolled arm weapon (checked every poll, so a savestate
+  load that restores the original code is patched again), and writes 0x27 back when it stops.
+  It refuses to patch if the words aren't `0x340500xx` / `0x340600xx`.
+- Live test (`ride armor`, --interval 5): rolls arm 5 → 11 → 14 → 5; code followed each roll
+  (0x22 → 0x29 → 0x2C → 0x22) and the armor fired missiles / Spoiled Brat / Infinity Gig /
+  missiles. After stop: 0x34050027 / 0x34060027.
+- **JIT problem for the CT:** a debugger `memory.write` makes PPSSPP recompile the changed code
+  (the patch works even after the armor has already fired). A direct process-memory write (what
+  Cheat Engine does: WriteProcessMemory at Memory::base + addr, base from window message 0xB118
+  with **lParam** 0/1) does **not**: after the armor had fired once, a direct write of 0x22 left it
+  firing Triple 7. Raw RAM holds no block markers (no 0x68xxxxxx emuhack words around the armor
+  code), so rewriting a block start doesn't force a recompile either. CPU core: JIT (CPUCore = 1).
+- `gp` = 0 at the armor code (the game doesn't use it), so a one-instruction `lbu a1,off(gp)` data
+  load isn't possible. Registers there: s0 = 0x08A08440 (armor object?), sp = 0x09FBC860.
