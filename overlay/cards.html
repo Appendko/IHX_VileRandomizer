@@ -121,8 +121,8 @@ body {
   min-width: 0;
 }
 .label .icon {
-  height: 33px;          /* 15x11 sprite, 3x */
-  width: auto;
+  height: 33px;          /* 15x11 sprite, 3x (60x44 file) */
+  width: 45px;           /* fixed, so the name's width is known before the icon loads */
   image-rendering: pixelated;
   margin-right: 10px;
   flex-shrink: 0;
@@ -150,7 +150,9 @@ body {
   color: #f2e9ff;
   text-shadow: 0 1px 4px rgba(0,0,0,0.9);
   min-width: 0;
-  overflow-wrap: anywhere;
+  flex: 1;
+  white-space: nowrap;   /* always one line: fitName() shrinks a long name instead */
+  overflow: hidden;
 }
 </style>
 </head>
@@ -220,6 +222,17 @@ function setBlocks(card, kind, on) {
   for (var k = 0; k < cells.length; k++) cells[k].classList.toggle('on', k < on);
 }
 
+// One line per name, the same layout on every card: a name too long for 19px gets a smaller
+// font (only the long English names need it: about 15px for the longest).
+var NAME_PX = 19, NAME_MIN_PX = 12;
+function fitName(el, text) {
+  el.textContent = text;
+  el.style.fontSize = NAME_PX + 'px';
+  var room = el.clientWidth, need = el.scrollWidth;
+  if (room > 0 && need > room)
+    el.style.fontSize = Math.max(NAME_MIN_PX, Math.floor(NAME_PX * room / need * 10) / 10) + 'px';
+}
+
 function fill(slot, idx) {
   var c = cards[slot];
   var file = SLOTS[slot] + '_' + pad2(idx) + '.webp';
@@ -228,7 +241,7 @@ function fill(slot, idx) {
   var crop = window.picCrops && picCrops[SLOTS[slot] + '_' + pad2(idx)];
   pic.style.objectPosition = crop ? crop[0] + '% ' + crop[1] + '%' : '';
   c.querySelector('.icon').src = 'icons/' + file;
-  c.querySelector('.name').textContent = (weaponNames[SLOTS[slot]] || [])[idx] || '—';
+  fitName(c.querySelector('.name'), (weaponNames[SLOTS[slot]] || [])[idx] || '—');
   var st = window.weaponStats && (weaponStats[SLOTS[slot]] || [])[idx];
   if (SHOW_STATS) {
     setBlocks(c, 'power', st ? Math.min(POWER_BLOCKS, st.power) : 0);
