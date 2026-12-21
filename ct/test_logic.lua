@@ -7,7 +7,7 @@ local emu_running = 1                -- WM_GET_EMULATION_STATE answer
 local tmpdir = os.getenv("TEMP") or "."
 
 local function rec(id) return { ID = id, Active = false, Description = "" } end
-local records = { [1] = rec(1), [2] = rec(2), [3] = rec(3), [4] = rec(4) }
+local records = { [1] = rec(1), [2] = rec(2), [3] = rec(3), [4] = rec(4), [5] = rec(5) }
 local timers = {}
 
 function getAddressList() return { getMemoryRecordByID = function(id) return records[id] end } end
@@ -39,6 +39,12 @@ function writeInteger(a, v) writeBytes(a, { v & 255, v >> 8 & 255, v >> 16 & 255
 function getTickCount() return now end
 MainForm = { SaveDialog1 = { Filename = "" }, OpenDialog1 = { Filename = tmpdir .. "\\fake\\IHX.CT" } }
 function getAutoAttachList() return { add = function() end } end
+local paused = 0
+function pause() paused = paused + 1 end
+function unpause() end
+-- fake portable PPSSPP: exe + memstick/PSP/SYSTEM/ppsspp.ini listing the real ISOs
+local fake_exe_dir = tmpdir .. "\\fakeppsspp\\"
+function enumModules() return { { Name = "PPSSPPWindows64.exe", PathToFile = fake_exe_dir .. "PPSSPPWindows64.exe" } } end
 
 -- PSP-side helpers
 local function p(a) return BASE + a end
@@ -233,6 +239,133 @@ check(readInteger(p(0x08942D00)) == 0, "US: nothing written at the JP armor addr
 records[1].OnDeactivate(records[1], false); records[1].Active = false
 check(readInteger(p(0x08942CC0 + 0x714)) == 0x34000027, "US: stop gives the armor Triple 7 back")
 activate(records[1]); run(0.1)
+
+-- X stage music (record 5) ---------------------------------------------------------------
+local ROOT = (io.popen("cd"):read("l")):gsub("\\", "/")
+os.execute('mkdir "' .. fake_exe_dir .. 'memstick\\PSP\\SYSTEM" 2>nul')
+-- an ISO patched with a Vile music fix, if you have one (set IHX_PATCHED_ISO): listed first, must be skipped
+local PATCHED_ISO = os.getenv("IHX_PATCHED_ISO") or "C:/missing/patched.iso"
+local ini = io.open(fake_exe_dir .. "memstick\\PSP\\SYSTEM\\ppsspp.ini", "w")
+ini:write("[General]\nFoo = 1\n[Recent]\nMaxRecent = 60\n"
+  .. "FileName0 = " .. PATCHED_ISO .. "\n"   -- patched: must be skipped
+  .. "FileName1 = " .. ROOT .. "/emu/rom/Maverick Hunter X.iso\n"
+  .. "FileName2 = " .. ROOT .. "/emu/rom/Irregular Hunter X.iso\n[Log]\nX = 1\n")
+ini:close()
+local function iso_theme(path, entry)          -- reference reader for the expected bytes
+  local f = assert(io.open(path, "rb"))
+  local function rd(pos, n) f:seek("set", pos); return f:read(n) end
+  local function find(pth)
+    local pvd = rd(16 * 2048, 2048)
+    local lba, size = string.unpack("<I4", pvd, 159), string.unpack("<I4", pvd, 167)
+    for part in pth:gmatch("[^/]+") do
+      local d, i = rd(lba * 2048, size), 1
+      local hit
+      while i <= #d do
+        local n = d:byte(i)
+        if n == 0 then i = ((i - 1) // 2048 + 1) * 2048 + 1 else
+          if d:sub(i + 33, i + 32 + d:byte(i + 32)):gsub(";.*", ""):upper() == part:upper() then
+            hit = { string.unpack("<I4", d, i + 2), string.unpack("<I4", d, i + 10) }; break end
+          i = i + n end
+      end
+      lba, size = hit[1], hit[2]
+    end
+    return lba * 2048, size
+  end
+  local lp, ls = find("PSP_GAME/USRDIR/rockx_pack.loc"); local loc = rd(lp, ls)
+  local dp = find("PSP_GAME/USRDIR/rockx_pack.dat")
+  local off = string.unpack("<I4", loc, entry * 8 + 1)
+  local n = string.unpack("<I4", rd(dp + off + 4, 4))
+  local recs = rd(dp + off + 8, 16 * n)
+  for k = 0, n - 1 do
+    local id, o, sz = string.unpack("<I4I4I4", recs, 16 * k + 1)
+    if id == 0xFFFF0040 then local t = rd(dp + off + o, sz); f:close(); return t end
+  end
+end
+local FREE = 0x08F00000
+local function area_is(t)                     -- theme t then zeros, over the whole 1 MB
+  local got = readBytes(p(FREE), 0x100000)
+  for i = 1, 0x100000 do if got[i] ~= (t:byte(i) or 0) then return false, i end end
+  return true
+end
+local function music_scene(sh, bsh, mode, stage, bank)   -- a fresh stage load, before the fill
+  set8(0x089F1E77 + sh, mode); set8(0x08A271CC + sh, stage)
+  writeInteger(p(0x089B50D8 + bsh + mode * 0x80 + stage * 8), bank)
+  writeInteger(p(0x089F1C60 + sh), 0); writeInteger(p(0x089F1E8C + sh), 0)
+  writeInteger(p(0x089F208C + sh), 0xC6590)
+end
+local function slot0(sh) return readInteger(p(0x089F1C60 + sh)), readInteger(p(0x089F1E8C + sh)), readInteger(p(0x089F208C + sh)) end
+local function fill(sh, bank) writeInteger(p(0x089F1E8C + sh), (bank + readInteger(p(0x089F1C60 + sh))) & 0xFFFFFFFF) end
+
+id = "ULJM05043_1.02"; mem = {}
+for i = 1, 3 do records[i].Active = false end
+local JPISO = ROOT .. "/emu/rom/Irregular Hunter X.iso"
+local t31, t27 = iso_theme(JPISO, 31), iso_theme(JPISO, 27)
+check(#t31 == 0xDD5B0 and #t27 == 0x73390, "music: reference themes read")
+run(1.2)                                       -- the script notices the game change (1 s)
+music_scene(0, 0, 1, 3, 0x09C80000)
+activate(records[5]); run(0.2)
+local o, pt, sz = slot0(0)
+check(o == (FREE - 0x09C80000) & 0xFFFFFFFF and pt == 0 and sz == 0xDD5B0,
+  string.format("music: before the fill, offset/size changed (%08X %08X %X)", o, pt, sz))
+check(area_is(t31), "music: area = X airport theme + zeros")
+check(records[5].Description:find("ON %(Irregular Hunter X%.iso%)") ~= nil, "music: status " .. records[5].Description)
+fill(0, 0x09C80000); run(1)
+check(readInteger(p(0x089F1E8C)) == FREE, "music: the game's fill points slot 0 at the copy")
+-- stage change: the stage 2 theme replaces the old copy, zeros after it
+music_scene(0, 0, 1, 2, 0x09C80000); run(0.2)
+check(readInteger(p(0x089F208C)) == 0x73390 and area_is(t27), "music: stage 2: new theme, old copy cleared")
+fill(0, 0x09C80000); run(0.5)
+-- stage 13: Flame Mammoth with frozen lava (after Chill Penguin), X theme from pack 48
+local t48 = iso_theme(JPISO, 48)
+music_scene(0, 0, 1, 13, 0x09C80000); run(0.2)
+check(readInteger(p(0x089F208C)) == 0xEDF90 and area_is(t48), "music: stage 13 (frozen Mammoth): pack 48 theme")
+fill(0, 0x09C80000); run(0.5)
+check(readInteger(p(0x089F1E8C)) == FREE, "music: stage 13: fill points at the copy")
+-- left alone: Central Highway, X mode
+music_scene(0, 0, 1, 0, 0x09C70000); run(0.3)
+check(readInteger(p(0x089F208C)) == 0xC6590 and readInteger(p(0x089F1C60)) == 0, "music: stage 0 left alone")
+music_scene(0, 0, 0, 3, 0x09C80000); run(0.3)
+check(readInteger(p(0x089F208C)) == 0xC6590, "music: X mode left alone")
+-- tool switched on mid-stage (after the fill): pointer changed, used from the next respawn
+music_scene(0, 0, 1, 3, 0x09C80000); writeInteger(p(0x089F1C60), 0x100); fill(0, 0x09C80000); run(0.3)
+o, pt, sz = slot0(0)
+check(pt == FREE and sz == 0xDD5B0, "music: mid-stage: pointer + size changed")
+-- the game changes the copy: Vile theme back, off for the session
+mem[p(FREE + 0x60010)] = 0x55; run(12)
+o, pt, sz = slot0(0)
+check(o == 0x100 and pt == 0x09C80100 and sz == 0xC6590, string.format("music: copy changed -> Vile theme back (%X %08X %X)", o, pt, sz))
+check(records[5].Description:find("OFF for this session") ~= nil, "music: status " .. records[5].Description)
+music_scene(0, 0, 1, 3, 0x09C80000); run(0.3)
+check(readInteger(p(0x089F208C)) == 0xC6590, "music: stays off for the session")
+-- switched off and on again: the area holds foreign data -> refused, nothing written
+records[5].OnDeactivate(records[5], false); records[5].Active = false; activate(records[5]); run(0.3)
+check(readInteger(p(0x089F208C)) == 0xC6590 and mem[p(FREE + 0x60010)] == 0x55, "music: foreign data in the area: refused, left alone")
+-- a savestate load zeroes it again; off/on: works again
+for i = 0, 0x100000 - 1 do mem[p(FREE + i)] = nil end
+music_scene(0, 0, 1, 3, 0x09C80000)
+records[5].OnDeactivate(records[5], false); records[5].Active = false; activate(records[5]); run(0.3)
+check(readInteger(p(0x089F208C)) == 0xDD5B0, "music: works again after off/on with a clean area")
+fill(0, 0x09C80000); run(0.2)
+records[5].OnDeactivate(records[5], false); records[5].Active = false
+o, pt, sz = slot0(0)
+check(pt == 0x09C80000 and sz == 0xC6590, string.format("music: switching off gives the Vile theme back (%X %08X %X)", o, pt, sz))
+-- switched off during the jingle (before the fill): offset/size back, the fill then builds the Vile pointer
+music_scene(0, 0, 1, 3, 0x09C80000); writeInteger(p(0x089F1C60), 0x200); activate(records[5]); run(0.3)
+check(readInteger(p(0x089F208C)) == 0xDD5B0, "music: swapped again (before the fill)")
+records[5].OnDeactivate(records[5], false); records[5].Active = false
+o, pt, sz = slot0(0)
+check(o == 0x200 and pt == 0 and sz == 0xC6590, string.format("music: off before the fill: offset/size back (%X %08X %X)", o, pt, sz))
+-- US: objects + 0x680, base table + 0x670, the US ISO from the recent list
+id = "ULUS10068_1.01"; mem = {}
+local t31u = iso_theme(ROOT .. "/emu/rom/Maverick Hunter X.iso", 31)
+run(1.2)
+music_scene(0x680, 0x670, 1, 3, 0x09C80000); activate(records[5]); run(0.3)
+check(readInteger(p(0x089F208C + 0x680)) == 0xDD5B0 and readInteger(p(0x089F1C60 + 0x680)) == (FREE - 0x09C80000) & 0xFFFFFFFF,
+  "music US: offset/size changed at JP + 0x680")
+check(readInteger(p(0x089F208C)) == 0, "music US: nothing at the JP addresses")
+check(area_is(t31u) and records[5].Description:find("Maverick Hunter X%.iso") ~= nil, "music US: US theme, " .. records[5].Description)
+records[5].OnDeactivate(records[5], false); records[5].Active = false
+check(paused > 0, "music: pause/unpause around the table writes")
 
 -- wrong game: no writes
 id = "ULJM05000_1.00"; local before = hex(get(0x08A3267A, 3))

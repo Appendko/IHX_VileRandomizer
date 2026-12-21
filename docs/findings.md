@@ -299,3 +299,228 @@ again, patched the same way, fired: **0x22 fired** (same shot as the earlier 0x2
 Conclusion: Reset clears PPSSPP's JIT cache; restarting PPSSPP is not needed. README updated.
 Not tested: closing and reopening the game in the same window (Reset is enough).
 
+
+## 2026-12-21 — How the Vile Music Fix patches work (US xdelta and JP version)
+
+Patches: US "Vile Music Fix" by FrankyBuster (romhacking.net #6350, xdelta for ULUS10068, SHA-1
+ef19fda8… = our US ISO) and the JP port by fsworld009 (hackmd). Applied the US xdelta with an own
+VCDIFF decoder (scratchpad, not run: the bundled xdelta.exe); compared the user's patched JP ISO
+read-only.
+- The xdelta rebuilds the ISO (smaller, files moved) but the **only file whose content changes is
+  `USRDIR/rockx_pack.dat`**; `rockx_pack.loc` (69 offset/size pairs) is unchanged.
+- rockx_pack.dat entries are mostly `LINK` sub-archives (header: `LINK`, count byte at +4, then
+  16-byte records id/offset/size/0). Stages come as pairs: X-mode pack and Vile-mode pack
+  (23/25, 27/29, 31/33, 35/37, 39/41, 43/45, 47+48/50+51, 53/55).
+- Changed: entries 25 29 33 37 41 45 50 51 55, in each only sub-file id `0xFFFF0040` (RIFF WAVE,
+  fmt 0x270 = ATRAC3plus), size 0xC6590 in all of them = the same Vile theme (same MD5;
+  entry 18, presumably Vile's intro stage, has it too and is left alone).
+- The X packs' `0xFFFF0040` are the X stage themes, sizes 0x73390–0xEDF90; most are bigger than
+  0xC6590, so the hack re-encoded them to exactly 0xC6590 bytes. JP patch: same entries, same
+  number of changed bytes in each, so the same re-encoded audio.
+- Runtime (US, `mhx_begin_stage_0`): the Vile theme RIFF is in RAM at **0x09C70000**, followed by
+  the stage's other RIFF sub-files (other tracks, then SFX) back to back (next at 0x09D36600). So
+  the stage's audio block is loaded into RAM; the track is not streamed from the disc.
+Conclusion: a RAM-only fix is possible in principle but needs X's original track, which is not in
+RAM in Vile mode (it would have to be read from the user's ISO) and is bigger than the slot.
+
+## 2026-12-21 — Music fix step 1 (JP): how a stage's music is loaded and played
+
+Method: log-only CPU breakpoints (`logFormat`) on the import stubs `sceIoOpen/Lseek/Read(Async)`
+(`0x089A4A38..0x089A4A88`) and `sceAtrac*` (`0x089A4C70..0x089A4CD8`); the log arrives as
+WebSocket `log` events. Then exec/write breakpoints + `hle.backtrace` up from the decoder call.
+Memory write breakpoints do **not** catch the pack data copy (it goes through PPSSPP's memcpy
+replacement); they do catch normal `sw` stores.
+
+| Action | Result |
+|---|---|
+| `x_stage_select` (X mode, Storm Eagle selected, screenshot OK), press ○ (JP confirm; × does nothing) | Reads `rockx_pack.dat` entry **30** (0x4C5B000, 2×128 KB) then entry **31** (0x4C9A000) in 128 KB chunks into one buffer `0x09220040`. Then `SetDataAndGetID(0x0955DE50, 0x265D0)` (short jingle), ~9 s later `SetDataAndGetID(0x09C80000, 0xDD5B0)` = entry 31's `0xFFFF0040` (X airport theme), loop forever |
+| `the_equip_screen_0` → 決定 → ○ | Reads only entry **18** (30 chunks). `SetDataAndGetID(0x09C70000, 0xC6590)` = Vile theme. Stage looks like the airport, but entry 18 ≠ entry 33 (the Vile airport pack): these savestates load the stage the patch does **not** change (patched JP ISO: entry 18 identical) |
+| Exec BP on `0x0891F614` with `a1 == 0x09C70000` + backtrace | Chain `0x08915D78` → `0x0891F7E8` → `0x0891F854` → `0x0891F614` → SetData. `0x08915D78(obj=0x089F1C60, track)` takes ptr/size from `obj+0x22C+4i` / `obj+0x42C+4i` |
+| Read the table at the call | Slot 0 = 0x09C70000/0xC6590 (theme), 1–4 = other music (0x09D64A00/0x5B1A0, 0x09DBFC00, 0x09D36600, 0x09DDCC00), 10–31 SFX up to 0x09E7CD60; empty slots = 0x09C70000 size 0 |
+| `begin_stage_loadout_0`, write HP (0x08A3262C) = 0 → death → respawn | **No file IO.** Release + `SetDataAndGetID(0x09C70000, 0xC6590)` again: the respawn replays slot 0 from the table. Table unchanged |
+| Same, but first write slot 0 = 0x09D64A00 / 0x5B1A0 (slot 1's track) | After respawn `SetDataAndGetID(0x09D64A00, 0x5B1A0)`: **the redirect is used and survives the death** (audio not listened to) |
+| Write BP on slot 0 from the equip screen | Before the load slot 0 = 0x09D00000/0x3C270 (equip-screen music; entry 56's theme has that size). `0x08915B68` clears all 128 slots; then `0x08915938` (from `0x088202F4`) fills `ptr[i] = base + offset[i]`, base from the table at `0x089B50D8` by (obj+0x217, stage) |
+
+Conclusion: the game keeps the whole stage theme in RAM and plays it from a pointer/size table
+that it fills once per scene load and re-reads on every (re)start of the music. Pointing slot 0
+(`0x089F1E8C`/`0x089F208C`) at X's track somewhere in RAM is enough; the write must come after
+`0x08915938` runs (or the music must restart, e.g. a death). The LINK copy seen at 0x09FBEA40
+is only on the loader thread's stack. Open for step 2: free RAM for a ~1 MB track (the bank ends
+at 0x09E7CD60 in the entry-18 stage), and the Vile-airport stage (entry 33) itself.
+
+### Savestates made by Claude for this (2026-12-21)
+- `cc_vile_eagle_equip`: from `the_equip_screen_0`, × back to stage select (cursor was on
+  **Central Highway**, so entry 18 = Vile's intro stage), ↓ ← to Storm Eagle, ○. Equip screen,
+  cursor already on 決定: start the stage with ○, (1 s), ○.
+- `cc_vile_eagle_stage`: the same, just after the stage start (Vile standing, theme playing).
+
+Vile airport (from `cc_vile_eagle_equip`): reads entry 32 (2 chunks) + **entry 33**; same jingle
+`0x0955DE50/0x265D0`, then theme `SetDataAndGetID(0x09C80000, 0xC6590)`. Table: slot 0
+0x09C80000/0xC6590, 1 0x09D5C200/0x6E910, 2 0x09DCAC00/0x1CFD0, 3 0x09D46600/0x15BD0, SFX
+10–15 up to 0x09DFB9E0. Base 0x09C80000 = the same as X's airport, so X's 0xDD5B0 track does
+not fit in place (it would overrun slot 3 at 0x09D46600): it needs free RAM elsewhere.
+
+## 2026-12-21 — Music fix step 2 (JP): free RAM for X's track
+
+The game takes its heap area at fixed addresses (bank bases like 0x09C80000 are constants), not
+through the kernel: `memory.info.list` type alloc shows only the ELF (0x08804000–0x08A35300,
+.bss ends 0x08A35290), sceMpeg (0x08A39000–0x08A42700) and thread stacks (0x09F8AC00–0x09FFFC00).
+So "free" had to be measured.
+
+| Check | Result |
+|---|---|
+| 4 KB blocks that are all zero in **18 snapshots**: `cc_vile_eagle_stage` (+1 s, +60 s and +120 s scripted play, after death/respawn, pause menu) and 13 savestates: both equip screens, X stage select, X mid-stage, Central Highway stage, boss fight, mid_stage, Ride Armor, Octopus / Kuwanger / Spark stages, slot-0 state, load_undo, weapon_in_dark_background | Zero everywhere: **0x08A45000–0x09000000 (5.8 MB)**, 0x09019000–0x09080000, 0x09099000–0x09200000, 0x09260000–0x09320000, 0x094DD000–0x09520000, 0x09958000–0x09AC0000, 0x09E8F000–0x09F89000 |
+| PPSSPP write tags (`memory.info.list` type write; they persist across savestate loads, and catch IoRead/memcpy, which memory breakpoints miss) on 0x08A45000–0x09000000 | Only `MemInitU` (kernel zero-fill at boot) over the whole session. Control: the sound bank shows `ReplaceMemcpy/IoRead/…rockx_pack.dat` tags |
+| Log-only **read+write** memory breakpoint on 0x08B00000–0x08C00000 from `cc_vile_eagle_equip`: stage load, 60 s play, death + respawn, pause menu in/out. Control: write watch on lives 0x08A271AB | Candidate: **0 hits**. Control: 4 hits |
+
+Conclusion: **0x08B00000–0x08C00000 (1 MB) is free** during a Vile stage and in every scene
+seen; the biggest X track (0xEDF90) fits. Not covered: FMV cutscenes, the ending, the US version
+(check there separately). If anything did use it between stages, it would only overwrite our
+copy, which is rewritten at each stage load anyway.
+
+## 2026-12-21 — Music fix step 3 (JP): proof of concept, X's airport theme in Vile's airport
+
+Source: the user's unpatched JP ISO, `rockx_pack.dat` entry 31, LINK sub-file `0xFFFF0040`
+(offset 0xEF850 in the entry, 0xDD5B0 bytes, MD5 f5ee72e2…): RIFF/WAVE ATRAC3plus, 2 ch, 44100 Hz,
+13092 bytes/s = 69.2 s, `smpl` loop 313209 → 3052474 (end). LINK sub-file IDs: `0xFFFFss40`
+= sound table slot `ss` (0x0040 → 0, 0x0140 → 1, …). X entry 31 and Vile entry 33 share slots 1
+(0x6E910) and 3 (0x15BD0); slot 0 differs, slot 2 differs in size.
+
+| Action | Result |
+|---|---|
+| `cc_vile_eagle_equip`, exec BP at `0x088202FC` (just after the table fill `0x08915938`), ○ … ○ | Stopped during the stage load; slot 0 = 0x09C80000 / 0xC6590 (Vile theme) |
+| Write the 0xDD5B0-byte track to **0x08B00000** (64 KB `memory.write` chunks, read back = equal), slot 0 ← 0x08B00000 / 0xDD5B0, resume | Jingle first (as usual), then the player object (`[0x089F1C60+0x224]` = 0x089D3DC4: +0xA0 buf, +0x90 size, +0x54 state) has buf **0x08B00000**, size 0xDD5B0, state 3. Decoder output buffers 0x0920012C / 0x0920232C: real PCM (peaks 9k–27k). No ME-channel warnings. Saved **`cc_musicfix_poc_eagle`** |
+| From `cc_musicfix_poc_eagle`: HP = 0 → respawn | buf still 0x08B00000, state 3, lives 2 → 1 |
+| Then 90 s more (track is 69 s): poll every 10 s + log SetData/Release | Always buf 0x08B00000, state 3, PCM peaks 9.8k–23k; **no** SetData/Release: the ATRAC loop handles it |
+
+Conclusion: the redirect works end to end on JP. Not yet checked by ear (user), and not yet
+checked: boss-room music change (slots 1–3 are the same files in X and Vile packs), pause menu,
+stage clear. For a CT without breakpoints: the theme starts ~9 s after the table fill (jingle
+first), so polling slot 0 for the Vile theme size 0xC6590 and swapping before then is enough.
+
+## 2026-12-21 — Music fix step 4 (JP): all stages mapped; tools/music_fix.py
+
+**Stage survey** (scratch script: from `the_equip_screen_0` × → stage select, or
+`x_stage_select`, pick each of the 9 icons, start, log `sceIoLseekAsync` offsets → pack entries,
+read bytes): `0x08A271CC` = stage number 0–8 (same in both modes), `0x089F1E77` = 0 in X mode,
+1 in Vile mode. Pack pairs X/Vile: 0 Central Highway 17/18, 1 Abandoned Missile Base 23/25,
+2 Recon Base Ruins 27/29, 3 New-type Airport 31/33, 4 Subterranean Base 35/37, 5 Energy Mine
+Ruins 39/41, 6 Fortress Tower 43/45, 7 Prototype Weapons Plant 47/50, 8 Electromagnetic Power
+Plant 53/55. This is exactly the set the ISO patch changes (stage 0 left alone).
+
+**Timing surprise:** a first version of the tool polled for slot 0 = Vile theme and rewrote
+ptr/size. It lost every time at stage start: write-logging slot 0 showed CLEAR (`0x08915B68`) at
+the load, the size written by the loader (`0x08916738`) 0.6 s later while the pointer stays 0,
+and the **fill (`0x08915938`) only at the end of the jingle, 0.02 s before the theme's
+SetData**. Fix: during the jingle (ptr 0, size = 0xC6590) write `offset[0]` (`0x089F1C60`) =
+FREE − base (u32 wrap) and the size; the game's fill then computes ptr = 0x08B00000 itself.
+`offset[slot]` is stored before the size (`0x08924030`, then the setter call at `0x08924054`),
+so once the size reads 0xC6590 the offset is final.
+
+**tools/music_fix.py** (+ tools/iso_pack.py, ISO9660/LINK reader) run beside the game, second
+WebSocket client, 10 Hz poll. Tests (decoder calls logged by a separate client):
+
+| Case | Theme `SetDataAndGetID` |
+|---|---|
+| Vile stages 1–8 started from the equip screen | `0x08B00000` with the X sizes 0xCA590, 0x73390, 0xDD5B0, 0xE4810, 0xDE060, 0xD6F90, 0xEDF90, 0xD3A10: all 8 correct, tool says "before the fill" |
+| Airport then Recon Base Ruins (copy replaced) | 0xDD5B0 then 0x73390 |
+| Vile Central Highway; X-mode airport | untouched (0x09C70000/0xC6590; 0x09C80000/0xDD5B0) |
+| Tool started mid-stage (`cc_vile_eagle_stage`) | "after the fill" path: pointer rewritten, used from the next respawn (player buf 0x08B00000 after a death) |
+
+### US (ULUS10068 v1.01)
+- Music table found by searching a US airport-stage dump for the size 0xC6590 with the SetData
+  pointer 0x200 bytes before it: sizes `0x089F270C`, pointers `0x089F250C` = JP + 0x680.
+  Stage `0x08A2784C` = 3, mode `0x089F24F7` = 1 (+0x680). Base table found by content at
+  `0x089B5748` (+0x670); rows 0 and 1 identical to JP. US ISO: same 69 pack entries, same entry
+  numbers and theme sizes for all 18 stage packs. US stubs: `sceAtracSetDataAndGetID`
+  0x089A5550, `sceIoLseekAsync` 0x089A5330. US: × confirms, ○ cancels.
+- Free RAM: 0x08A46000–0x09000000 all zero in 7 US snapshots (mhx_weapon_select,
+  mhx_begin_stage_0, mhx_ride_armor_at_right, mhx_x_stage_select, mhx_x_mid_stage, slot-0
+  state, airport stage); read+write watch on 0x08B00000–0x08C00000 over the Central Highway and
+  X-airport stage loads: 0 hits.
+- tools/music_fix.py on US: Vile airport → `SetData(0x08B00000, 0xDD5B0)`, Recon Base Ruins →
+  0x73390, airport again → 0xDD5B0 (copy reloaded); Central Highway and X airport untouched;
+  death → player buf still 0x08B00000. Saved `cc_mhx_musicfix_eagle` (US Vile airport with the X
+  theme, after a respawn) for listening.
+
+## 2026-12-21 — Music fix: fail-safe, guard, CT port
+
+**Fail-safe** (tools/music_fix.py and the CT): the 1 MB at 0x08B00000 is free on evidence
+(step 2), not proof. So: (1) the area is written only if it holds zeros or one of our own
+copies (theme + zero padding over the whole 1 MB, so a shorter theme leaves no leftovers);
+anything else → leave the game alone, Vile theme, off for the session. (2) While a copy is in
+use it is compared block by block in turn (Python 16 KB per 0.1 s poll, CT 4 KB per 50 ms tick:
+a full pass in ~6 s / ~11 s); if it changed → slot 0 back to the game's Vile theme
+(offset/pointer/size), off for the session. (3) The swap stays "ours" while slot 0 points at
+the copy **or is still 0 with our size** (before the fill at the jingle's end). A first
+version treated pointer 0 as "new scene" and lost track during the jingle (found by the CT test).
+(4) Unpatched-ISO check by content, not size: the ISO patch re-encodes X's themes to exactly
+0xC6590 bytes, so a size check accepted the patched ISO. Now: pack 33's theme must equal pack
+18's (Central Highway, never patched).
+
+Live tests (US, separate client logging SetData): normal + `--guard` → 0x08B00000/0xDD5B0;
+1 KB of 0x55 written into the copy mid-stage → warning + slot 0 back to 0x09C80000/0xC6590 within
+the 8 s, respawn plays the Vile theme; next stage in the same session → stays Vile; fresh start
+with `GAMEDATA` bytes planted at 0x08B80000 → refused, Vile theme. Debugger `memory.write` leaves
+no PPSSPP write tag (only the boot `MemInitU` remains).
+
+**--guard**: log-only read+write memory breakpoint over the area (`logFormat` "GUARD pc ra")
+plus a 2 s poll of `memory.info.list` write tags (catches IoRead/memcpy, which breakpoints
+miss). Logs hit 1/10/100/1000 per pc to the console and music_guard.log. Synthetic check
+(guard pointed at US player HP): reports pcs 08817FAC, 0881EAF8, 088211F4 with counts.
+
+**CT** (record 5 "X stage music in Vile stages (reads your .iso)", ct/vile_randomizer.lua):
+same logic in Lua; ISO path = setting MUSIC_ISO, else every `.iso` in `[Recent]` of ppsspp.ini
+(portable: `<exe dir>\memstick\PSP\SYSTEM`, else Documents\PPSSPP), first whose UMD_DATA.BIN id
+matches the running game and that is unpatched. `[Recent]` order is not "currently open"
+(FileName0 was JP while US ran). Table writes inside CE `pause()`/`unpause()`. Offline test
+(ct/test_logic.lua, fake CE + the real ISOs + a fake ppsspp.ini listing the patched ISO first):
+all music cases pass (before/after fill, stage change clears the old copy, stage 0 / X mode
+alone, corruption → restore, foreign data refused, off/on, switch-off before and after the fill,
+US +0x680/+0x670, patched ISO skipped). Not yet run inside Cheat Engine itself
+(enumModules, pause/unpause, readBytes tables: user's CE test).
+
+## 2026-12-22 — Music fix: copy moved to 0x08F00000; guard watches allocations
+
+Why: PPSSPP's allocation record shows the kernel's user blocks bottom-up (ELF 0x08804000,
+sceMpeg 0x08A39000, scePsmf 0x08A42700–0x08A44C00) and thread stacks top-down (0x09F8AC00+).
+The zero area 0x08A45000–0x09000000 starts exactly at the end of the last module: almost
+certainly the kernel's free pool, which hands out memory from the bottom. 0x08B00000 was only
+0.7 MB above its start; the copy now sits at the top end, **0x08F00000–0x09000000** (zero in all
+JP and US snapshots of step 2). `memory.mapping` for this game: user memory 0x08800000 + 24 MB
+only; 0x0A000000 = "Invalid address" (the game does not ask for the larger memory of later PSP
+models). Also mapped: volatile memory 0x08400000 (4 MB), not used.
+
+- `--guard` now also lists PPSSPP's `alloc`/`suballoc` records overlapping the area (and logs
+  what is already there at start). Synthetic check on a thread stack: "memory request (alloc)
+  0x09f8ac00+0x10000 … stack/CsePspAtrac3DecodeThrd".
+- Live JP test with `--guard`: airport 0x08F00000/0xDD5B0, Recon Base Ruins 0x08F00000/0x73390,
+  Central Highway and X airport untouched, mid-stage start → used after the respawn. Guard log:
+  no hits, no tags, no allocations. CT offline test: all pass. (US: same constant, not re-run.)
+
+## 2026-12-22 Music fix: Vile theme in Flame Mammoth's stage after Chill Penguin
+
+- User report: after beating Chill Penguin, Flame Mammoth's stage played the Vile theme (every
+  entry, until a savestate from before the fight was loaded). From that savestate: X theme, fine.
+- Live trace (read-only log breakpoints on slot 0 offset/ptr/size writes, LSEEK, fill, SetData;
+  user replayed Penguin with tools/hp_lock.py): entering Mammoth's stage after the fight gives
+  **stage byte 13** (not 7), LSEEK 0x06de6000 (entry 49) + 0x070f1800 (entry 51), slot 0 offset 0,
+  bank base 0x09c80000, fill → SetData 0x09c80000 / 0xC6590 (Vile theme). music_fix only knew
+  stages 1–8, so it did nothing (the log line "stage 1" at 01:02:38 was the Penguin stage itself).
+- ISO: entry 48 (X) / 51 (Vile) are the frozen stage's packs; themes 0xEDF90 / 0xC6590 like 47/50.
+  Bank table row 13 = row 7 values in both modes. No other stage has a second pack.
+- Fix: stage 13 → X pack 48 in tools/music_fix.py and ct/vile_randomizer.lua; CT offline test
+  for stage 13 added (ALL PASS).
+- Live check after the fix (user, music_fix --guard restarted): frozen Mammoth (13) → X theme.
+  Spark Mandrill's stage before and after beating Storm Eagle: stage 8 both times (pack 55), X theme.
+  Sting Chameleon = stage 2 (pack 29). Sigma 1/2/3 = stages 9/10/11 (packs 60/62/64); their
+  themes equal X packs 59/61/63 byte for byte, so the tool correctly leaves them alone. Central
+  Highway (0, pack 18) left alone as designed. Guard: no hits.
+- CT record 5 in real Cheat Engine (user, JP, 2026-12-22): status "waiting for a Vile stage" at
+  stage select, "ON (Irregular Hunter X.iso)" on entering the airport (ISO found through PPSSPP's
+  recent files), X theme; respawn keeps it; untick in stage → Vile theme back; tick again → X theme;
+  frozen Mammoth (13) → X theme. No Lua output (no errors).
+- CT record 5 in real Cheat Engine, US (user, 2026-12-22, from mhx_weapon_select): airport →
+  "ON (Mega Man Maverick Hunter X.iso)", X theme; Flame Mammoth's stage (normal, stage 7) →
+  X theme. Then (after beating Chill Penguin) the frozen-lava stage (13) → X theme; untick in
+  stage + respawn → Vile theme, tick + another respawn → X theme. US verified like JP.

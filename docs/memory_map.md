@@ -59,7 +59,6 @@ Values are *cleared save* / *new-playthrough save* unless stated.
 | `0x08A271B5`, `0x08A271B6` | +0x0D, +0x0E | `0f 06` / `00 00` | B5: **sub-tank collected bits** (confirmed: Launch Octopus sub-tank = bit 2 `0x04`, Boomerang Kuwanger sub-tank = bit 3 `0x08`; the pickup also turned sub-tank slot 0 from FF to 00, so slots fill in pickup order). B6: extras (Frozen Castle + Speed Devil = bits 1, 2)? |
 | `0x08A271BB` | +0x13 | `0b` / `00` | Unknown (count of something? 11) |
 | `0x08A271C1..C7` | +0x19 | contains floats `-20.0`, `10.0`; varies | Checkpoint / camera position? (the player object also has −20, 10 at +0x2C/+0x30) |
-| `0x08A271CC`, `0x08A271CD` | +0x24, +0x25 | `00 00` / `01`, `02`, `02 00` | Checkpoint index or stage section? |
 | `0x08A271D8` | +0x30 | `01` / `11`, `17` | Current stage ID? |
 | `0x08A271DD..DF`, `0x08A271F8..FC`, `0x08A27200..`, `0x08A2720C..`, `0x08A27224..2B` | | change during play | Floats (timers / positions) |
 | (cost limit) | | | What turns the loadout cost limit off (`∞` on the cleared save). **Not needed** (the randomizer bypasses the check); not searched. If ever wanted: diff the two saves at the equip screen |
@@ -173,6 +172,36 @@ partial state is valid. After that only the data byte TT changes. ra values veri
 
 Arm #4 (Triple 7) = 0x27 = the Ride Armor's vulcan. Some weapons spawn more than one shot per
 press (shoulder #1/#10/#13 ×2, #4 ×4; flamethrowers ×3).
+
+---
+
+## 5a. Sound bank / music table (JP, for the music-fix research)
+
+Stage → pack entries (`rockx_pack.dat`, from the stage survey): X mode stage 0–8 = 17, 23, 27, 31, 35, 39, 43, 47, 53 (each preceded by a small entry: 22, 26, 30, …); Vile mode = 18, 25, 29, 33, 37, 41, 45, 50, 55 (+ 24, 28, 32, …). **Stage 13 = Prototype Weapons Plant with frozen lava** (after Chill Penguin is beaten in the session): X 48, Vile 51 (+ 46/49), same theme sizes as 47/50, its own bank-table row (same values as stage 7). No other stage has a second pack.
+
+Sound object `0x089F1C60` (the same object the HUD passes to `0x08915EC0`). One table for every
+scene (equip screen, stage), cleared and refilled at each scene load. Verified 2026-12-21 on
+`the_equip_screen_0` → entry-18 stage and `begin_stage_loadout_0` (see findings.md).
+
+| Address | Type | Meaning | How verified |
+|---|---|---|---|
+| `0x089F1C60` +0x000 `[128]` | u32 | Relative offset of each sound in the bank (filled by the pack loader) | `0x08915938` adds it to the base |
+| `0x089F1E8C` (+0x22C) `[128]` | u32 | **Absolute pointer** of sound *i* (RIFF/ATRAC3plus). Slot 0 = stage theme (= pack sub-file `0xFFFF0040`), 1–4 other music, 10–31 SFX; empty slots = base with size 0 | Breakpoint in the player; slot 0 = 0x09C70000 = `sceAtracSetDataAndGetID` buf |
+| `0x089F208C` (+0x42C) `[128]` | u32 | **Size** of sound *i* | slot 0 = 0xC6590 = the sub-file size |
+| `0x089F1E77` (+0x217) | u8 | **Mode: 0 = X, 1 = Vile** (row of the base table) | Stage survey 2026-12-21: 0 on all 9 X stages, 1 on all 9 Vile stages |
+| `0x089F1E60` (+0x200) | u32 | Bank cursor while loading (next free offset, 0x100-aligned) | `0x08924018..0x08924040` |
+| `0x08A271CC` | u8 | **Stage number** (save struct +0x24): 0 Central Highway, 1 Abandoned Missile Base, 2 Recon Base Ruins, 3 New-type Airport, 4 Subterranean Base, 5 Energy Mine Ruins, 6 Fortress Tower, 7 Prototype Weapons Plant, 8 Electromagnetic Power Plant, **13 Prototype Weapons Plant, frozen lava** (entered after beating Chill Penguin in the same session, even on a cleared save; a savestate from before the fight gives 7 again). **9, 10, 11 = Sigma fortress stages 1, 2, 3** (Vile mode loads packs 60, 62, 64; X packs 59, 61, 63 hold the same theme, so nothing to swap). 12, 14, 15 have bank-table rows, not identified. Mandrill's stage stays 8 after Storm Eagle is beaten (no variant). Boss per stage (entered live 2026-12-22): 2 Sting Chameleon, 3 Storm Eagle, 7/13 Flame Mammoth, 8 Spark Mandrill. Same in both modes. Next byte `0x08A271CD` = 0 on all stage starts (section?) | Stage survey: picks the pack (table below) and the bank base |
+| `0x089B50D8` | {u32 base, u32 ?}[16 per row] | Bank base per (row, stage): `0x09C70000`, `0x09C80000`, `0x09D00000`, `0x09CA8000`, … | Vile entry-18 stage = 0x09C70000, X airport = 0x09C80000 (SetData buf) |
+
+| Code | What |
+|---|---|
+| `0x08915B68` | Clears the 128-slot table (start of a scene load) |
+
+**US (ULUS10068):** sound object `0x089F22E0` (+0x680: offsets `0x089F22E0`, pointers `0x089F250C`, sizes `0x089F270C`, mode `0x089F24F7`), stage `0x08A2784C` (+0x680), base table `0x089B5748` (**+0x670**; rows 0/1 identical to JP). Same pack entry numbers and theme sizes. Verified 2026-12-21 (findings.md).
+| `0x08924030` / `0x08924054` | Pack loader, per sound sub-file: `offset[slot] = cursor` (store), then `0x08916728(obj, slot, size)` stores the size. Slot = byte 1 of the sub-file id `0xFFFFss40` |
+| `0x08915938` `(obj, stage)` | `ptr[i] = base + offset[i]` for all 128 slots, base = u32 at `0x089B50D8 + mode*0x80 + stage*8`. Called from `0x088202F4`, **at the end of the stage-start jingle, ~9 s after the pack was read and just before the theme starts** (pointers stay 0 until then) |
+| `0x08915D78` `(obj, track)` | Starts music: `0x0891F7E8(obj+0x224 player, ptr[track], size[track])` |
+| `0x0891F614` `(player, buf, size)` | Calls `sceAtracSetDataAndGetID(buf, size)` (whole track in RAM, loop forever) |
 
 ---
 

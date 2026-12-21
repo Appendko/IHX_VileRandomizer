@@ -11,13 +11,14 @@ local ENERGY_MAX = 32   -- keep the weapon-energy max at least this high while p
 local ROLL_ON_STAGE_START = true
 local HOMESICK_S = 10   -- L+R during play: Quick Homesick on the shoulder for this many seconds (0 = off)
 local ARMOR_VULCAN = true -- the Ride Armor's vulcan fires the rolled arm weapon (false = always Triple 7)
+local MUSIC_ISO = ""      -- X stage music: path of the game's .iso ("" = find it in PPSSPP's recent files)
 
 ---------------------------------------------------------------- constants
 -- Supported versions (PPSSPP game ID). US data addresses = JP + 0x680, except player HP
 -- (+0x314 in the US player object instead of +0x30C). tools/versions.py, docs/memory_map.md 5b.
 local VERSIONS = {
-  ["ULJM05043_1.02"] = { name = "JP", shift = 0,     hp = 0x08A3262C, code = 0 },
-  ["ULUS10068_1.01"] = { name = "US", shift = 0x680, hp = 0x08A32CB4, code = 0x714 },
+  ["ULJM05043_1.02"] = { name = "JP", id = "ULJM05043", shift = 0,     hp = 0x08A3262C, code = 0,     bank = 0 },
+  ["ULUS10068_1.01"] = { name = "US", id = "ULUS10068", shift = 0x680, hp = 0x08A32CB4, code = 0x714, bank = 0x670 },
 }
 local SUPPORTED = "ULJM05043_1.02 (JP) or ULUS10068_1.01 (US)"
 
@@ -35,7 +36,14 @@ local JP = {                 -- PSP addresses, JP version
   HUD_EN_LEN   = 0x08A31D82, -- u16 HUD energy bar length (drawing only)
   ACTION       = 0x08A32345, -- u8 Vile's action; 0x1A = firing the leg weapon
   PAD_HELD     = 0x08A31870, -- u32 buttons held (PSP bits: SELECT 0x1, L 0x100, R 0x200, ...)
+  -- X stage music (docs/memory_map.md 5a): sound object 0x089F1C60
+  STAGE        = 0x08A271CC, -- u8 stage number (0 Central Highway, 1-8 Mavericks)
+  SND_MODE     = 0x089F1E77, -- u8 0 = X mode, 1 = Vile mode
+  SND_OFF      = 0x089F1C60, -- u32[128] offset of each sound in the bank (ptr = base + offset)
+  SND_PTR      = 0x089F1E8C, -- u32[128] sound pointers, slot 0 = stage theme
+  SND_SIZE     = 0x089F208C, -- u32[128] sizes
 }
+local BANK_BASE = 0x089B50D8  -- {u32 base, u32}[mode*16 + stage]; US + 0x670 (not 0x680)
 -- Ride Armor vulcan (code, JP addresses; US + 0x714). The game loads its shot type as a
 -- constant (0x27 = Triple 7). PPSSPP's JIT does not see code that Cheat Engine changes after the
 -- block was compiled, but it does see data. So the patch makes the code read the type from a
@@ -58,6 +66,7 @@ local function use_version(v)
   for k, addr in pairs(JP) do A[k] = addr + v.shift end
   A.HP = v.hp
   A.ARMOR = v.code
+  A.BANK_BASE = BANK_BASE + v.bank
   version = v
 end
 use_version(VERSIONS["ULJM05043_1.02"])
@@ -94,6 +103,7 @@ local rec_main  = al.getMemoryRecordByID(1)   -- randomizer (Ctrl+A)
 local rec_tanks = al.getMemoryRecordByID(2)   -- sub-tank refill
 local rec_hp    = al.getMemoryRecordByID(3)   -- keep HP full
 local rec_give  = al.getMemoryRecordByID(4)   -- give the items that need Quick Homesick
+local rec_music = al.getMemoryRecordByID(5)   -- X stage music in Vile stages
 
 ---------------------------------------------------------------- PPSSPP connection
 local hwnd, base, pid = nil, nil, nil   -- base = host address of PSP address 0
@@ -333,6 +343,268 @@ local function hp_step(st)
   if hp and hp_max and hp_max <= 32 and hp > 0 and hp < hp_max then writeInteger(base + A.HP, hp_max) end
 end
 
+---------------------------------------------------------------- X stage music (tools/music_fix.py)
+-- Plays X's stage theme in Vile's stages, like the "Vile Music Fix" ISO patch, but from RAM
+-- and with the audio read from the player's own .iso (nothing shipped). The game keeps the
+-- whole theme in RAM and plays it from a table (pointer/size, slot 0 = theme). At a stage
+-- start the loader writes offset[0] and size[0]; the pointers (ptr = base + offset) are only
+-- filled at the end of the start jingle, ~9 s later. So during the jingle we put X's theme in
+-- free RAM and change offset[0]/size[0]; the game's own fill then points at our copy, and it
+-- loops and replays it on every respawn by itself. docs/findings.md 2026-12-21.
+-- Fail-safe: write only if the area holds zeros or our own copy; compare the copy (4 KB a tick,
+-- in turn) while it is used, and give the game its Vile theme back if it changes.
+local FREE, FREE_SIZE = 0x08F00000, 0x100000   -- top of the free pool (new allocations come from the bottom)
+local VILE_THEME_SIZE = 0xC6590
+local THEME_ID = 0xFFFF0040                       -- LINK sub-file id of slot 0
+local X_PACK = { [1] = 23, [2] = 27, [3] = 31, [4] = 35, [5] = 39, [6] = 43, [7] = 47, [8] = 53,
+                 [13] = 48 }   -- 13: Flame Mammoth stage with frozen lava (after Chill Penguin)
+-- Unpatched ISO check: the "Vile Music Fix" patch changes the theme of the Vile stage packs
+-- (e.g. 33) to an X theme of the same size, and leaves Central Highway's (18) alone. Unpatched,
+-- both are the same Vile theme.
+local VILE_PACK, HIGHWAY_PACK = 33, 18
+local SECTOR, CHUNK = 2048, 4096
+
+local M = { iso = nil, iso_tried = nil, themes = {}, loaded = nil, swap = nil, unsafe = nil,
+            spot = 0, msg = "", zero = nil }
+
+local function le32(s, i) return string.unpack("<I4", s, i) end
+
+-- ISO9660 + rockx_pack.loc/.dat (LINK archives); same layout as tools/iso_pack.py
+local function iso_open(path)
+  local f = io.open(path, "rb")
+  if not f then return nil end
+  local iso = { f = f, path = path }
+  function iso.read(pos, n) f:seek("set", pos); return f:read(n) or "" end
+  local pvd = iso.read(16 * SECTOR, SECTOR)
+  if pvd:sub(2, 6) ~= "CD001" then f:close(); return nil end
+  local root = { le32(pvd, 157 + 2), le32(pvd, 157 + 10) }
+  function iso.find(p)
+    local lba, size = root[1], root[2]
+    for part in p:gmatch("[^/]+") do
+      local d, i, found = iso.read(lba * SECTOR, size), 1, nil
+      while i <= #d do
+        local n = d:byte(i)
+        if n == 0 then i = ((i - 1) // SECTOR + 1) * SECTOR + 1
+        else
+          local nl = d:byte(i + 32)
+          local name = d:sub(i + 33, i + 32 + nl):gsub(";.*", "")
+          if name:upper() == part:upper() then found = { le32(d, i + 2), le32(d, i + 10) }; break end
+          i = i + n
+        end
+      end
+      if not found then return nil end
+      lba, size = found[1], found[2]
+    end
+    return lba * SECTOR, size
+  end
+  function iso.file(p) local pos, n = iso.find(p); return pos and iso.read(pos, n) end
+  local umd = iso.file("UMD_DATA.BIN")
+  iso.id = umd and (umd:match("^([^|]+)") or ""):gsub("-", "")
+  local loc = iso.file("PSP_GAME/USRDIR/rockx_pack.loc")
+  iso.dat = iso.find("PSP_GAME/USRDIR/rockx_pack.dat")
+  if not (iso.id and loc and iso.dat) then f:close(); return nil end
+  iso.entries = {}
+  for i = 1, #loc - 7, 8 do iso.entries[#iso.entries + 1] = le32(loc, i) end
+  function iso.theme(entry)            -- sub-file THEME_ID of pack entry `entry` (0-based)
+    local off = iso.entries[entry + 1]
+    if not off then return nil end
+    local head = iso.read(iso.dat + off, 8)
+    if head:sub(1, 4) ~= "LINK" then return nil end
+    local n = le32(head, 5)
+    local recs = iso.read(iso.dat + off + 8, 16 * n)
+    for k = 0, n - 1 do
+      local id, o, size = string.unpack("<I4I4I4", recs, 16 * k + 1)
+      if id == THEME_ID then
+        local t = iso.read(iso.dat + off + o, size)
+        if t:sub(1, 4) == "RIFF" and #t == size and size <= FREE_SIZE then return t end
+        return nil
+      end
+    end
+  end
+  return iso
+end
+
+-- Candidate .iso paths: the setting, then PPSSPP's recent files (ppsspp.ini next to a portable
+-- PPSSPP, else in Documents). The first whose UMD id matches the running game wins.
+local function iso_candidates()
+  local c = {}
+  if MUSIC_ISO ~= "" then c[1] = MUSIC_ISO end
+  local inis = {}
+  local ok, mods = pcall(enumModules)
+  if ok and mods and mods[1] and mods[1].PathToFile then
+    local dir = mods[1].PathToFile:match("(.*[\\/])") or ""
+    inis[#inis + 1] = dir .. "memstick\\PSP\\SYSTEM\\ppsspp.ini"
+  end
+  local home = os.getenv("USERPROFILE")
+  if home then inis[#inis + 1] = home .. "\\Documents\\PPSSPP\\PSP\\SYSTEM\\ppsspp.ini" end
+  for _, ini in ipairs(inis) do
+    local f = io.open(ini, "r")
+    if f then
+      local recent = false
+      for line in f:lines() do
+        if line:match("^%[") then recent = line:match("^%[Recent%]") ~= nil
+        elseif recent then
+          local path = line:match("^FileName%d+%s*=%s*(.-)%s*$")
+          if path and path:lower():match("%.iso$") then c[#c + 1] = path end
+        end
+      end
+      f:close()
+    end
+  end
+  return c
+end
+
+local function find_iso()
+  if M.iso and M.iso.id == version.id then return M.iso end
+  if M.iso_tried == version.id then return nil end   -- searched already for this game
+  if M.iso then M.iso.f:close() end
+  M.iso_tried, M.iso, M.themes, M.loaded, M.msg = version.id, nil, {}, nil, ""
+  for _, path in ipairs(iso_candidates()) do
+    local iso = iso_open(path)
+    if iso and iso.id == version.id then
+      local vile = iso.theme(VILE_PACK)
+      if vile and #vile == VILE_THEME_SIZE and vile == iso.theme(HIGHWAY_PACK) then M.iso = iso; return iso end
+    end
+    if iso then iso.f:close() end
+  end
+  M.msg = "no unpatched " .. version.id .. " .iso found (set MUSIC_ISO in the table script)"
+  return nil
+end
+
+local function theme(stage)
+  if not M.themes[stage] then M.themes[stage] = M.iso.theme(X_PACK[stage]) end
+  return M.themes[stage]
+end
+
+-- chunk k (0-based) of the area image for `t`: the theme, then zeros (CHUNK bytes, or nil = zeros)
+local function image_chunk(t, k)
+  local a = k * CHUNK + 1
+  if a > #t then return nil end
+  local c = { t:byte(a, math.min(a + CHUNK - 1, #t)) }
+  for i = #c + 1, CHUNK do c[i] = 0 end
+  return c, CHUNK
+end
+
+local function chunk_is(addr, want, n)               -- want = byte table (n bytes) or nil = zeros
+  local got = readBytes(base + addr, CHUNK, true)
+  if not got then return false end
+  for i = 1, CHUNK do
+    local w = (want and i <= n) and want[i] or 0
+    if got[i] ~= w then return false end
+  end
+  return true
+end
+
+local function area_holds(t)                         -- t = theme string, or nil for all zeros
+  for k = 0, FREE_SIZE // CHUNK - 1 do
+    local want, n = nil, 0
+    if t then want, n = image_chunk(t, k) end
+    if not chunk_is(FREE + k * CHUNK, want, n) then return false end
+  end
+  return true
+end
+
+local function mark_unsafe(why)
+  if not M.unsafe then
+    M.unsafe = why
+    print(string.format("Vile Randomizer: X stage music off for this session: %s at %08X. "
+      .. "Please report this.", why, FREE))
+  end
+end
+
+-- Make the area hold `stage`'s image. False (and unsafe) if it holds something not ours.
+local function area_ready(stage, t)
+  if area_holds(t) then M.loaded = stage; return true end   -- already there (checked in full)
+  if not area_holds(nil) then
+    -- maybe one of our other copies (stage change): recognise it by its RIFF size
+    local head = readBytes(base + FREE, 8, true)
+    local other = nil
+    if head and head[1] == 0x52 and head[2] == 0x49 and head[3] == 0x46 and head[4] == 0x46 then
+      local n = head[5] | head[6] << 8 | head[7] << 16 | head[8] << 24
+      for s in pairs(X_PACK) do
+        local ts = theme(s)
+        if ts and #ts == n + 8 then other = ts end
+      end
+    end
+    if not (other and area_holds(other)) then mark_unsafe("the area holds data that is not ours"); return false end
+  end
+  if not M.zero then M.zero = {}; for i = 1, CHUNK do M.zero[i] = 0 end end
+  for k = 0, FREE_SIZE // CHUNK - 1 do
+    local c = image_chunk(t, k)
+    writeBytes(base + FREE + k * CHUNK, c or M.zero)
+  end
+  if not area_holds(t) then mark_unsafe("the copy did not read back"); return false end
+  M.loaded = stage
+  return true
+end
+
+local function spot_ok()          -- compare the next 4 KB of the copy (round robin, full pass ~11 s)
+  local t = M.loaded and theme(M.loaded)
+  if not t then return false end
+  local off = (M.spot < #t) and M.spot or 0
+  M.spot = off + CHUNK
+  local n = math.min(CHUNK, #t - off)
+  local got = readBytes(base + FREE + off, n, true)
+  if not got then return true end                    -- read failed: try again next tick
+  local want = { t:byte(off + 1, off + n) }
+  for i = 1, n do if got[i] ~= want[i] then return false end end
+  return true
+end
+
+local function music_restore()
+  local s = M.swap
+  pause()
+  local ptr = u32(readInteger(base + A.SND_PTR) or 0)
+  if ptr == FREE or ptr == 0 then                    -- 0: before the fill, which then uses s.off
+    writeInteger(base + A.SND_OFF, s.off)
+    if ptr == FREE then writeInteger(base + A.SND_PTR, s.ptr) end
+    writeInteger(base + A.SND_SIZE, VILE_THEME_SIZE)
+  end
+  unpause()
+  M.swap, M.loaded = nil, nil
+end
+
+local function music_step()
+  local ptr = u32(readInteger(base + A.SND_PTR) or 0)
+  if M.swap then
+    local size = u32(readInteger(base + A.SND_SIZE) or 0)
+    -- ours: pointing at the copy, or still 0 with our size (the fill comes at the jingle's end)
+    if not (ptr == FREE or (ptr == 0 and size == #theme(M.swap.stage))) then
+      M.swap = nil                                   -- new scene: the game rebuilt the table
+    elseif not spot_ok() then music_restore(); mark_unsafe("the copy was changed by the game")
+    else return end
+  end
+  if M.unsafe or rd8(A.SND_MODE) ~= 1 then return end
+  local stage = rd8(A.STAGE)
+  if not X_PACK[stage] then return end
+  if u32(readInteger(base + A.SND_SIZE) or 0) ~= VILE_THEME_SIZE then return end
+  local bank = u32(readInteger(base + A.BANK_BASE + 0x80 + stage * 8) or 0)
+  if bank < 0x08800000 or bank >= 0x0A000000 then return end
+  local off0 = u32(readInteger(base + A.SND_OFF) or 0)
+  local game_ptr = u32(bank + off0)
+  if ptr ~= 0 and ptr ~= game_ptr then return end    -- 0 = before the fill (stage start)
+  if not find_iso() then return end
+  local t = theme(stage)
+  if not t or not area_ready(stage, t) then return end
+  pause()                                            -- the words change together
+  if u32(readInteger(base + A.SND_PTR) or 0) == ptr then
+    writeInteger(base + A.SND_OFF, u32(FREE - bank))
+    if ptr ~= 0 then writeInteger(base + A.SND_PTR, FREE) end   -- mid-stage: from the next respawn
+    writeInteger(base + A.SND_SIZE, #t)
+    M.swap = { stage = stage, off = off0, ptr = game_ptr }
+  end
+  unpause()
+end
+
+local function music_text()
+  local s = "X stage music in Vile stages"
+  if not rec_music.Active then return s .. " (reads your .iso)" end
+  if M.unsafe then return s .. ": OFF for this session (" .. M.unsafe .. ")" end
+  if not base then return s .. ": waiting (" .. conn_msg .. ")" end
+  if not M.iso then return s .. ": " .. (M.msg ~= "" and M.msg or "waiting for a Vile stage") end
+  return s .. ": ON (" .. (M.iso.path:match("[^\\/]+$") or M.iso.path) .. ")"
+end
+
 ---------------------------------------------------------------- overlay stream (overlay/vile_stream.js)
 local stream_file = nil
 local function resolve_stream_file()
@@ -379,7 +651,9 @@ local timer = createTimer(nil, false)
 timer.Interval = 50
 local last_tick, stream_due = nil, 0
 
-local function any_active() return rec_main.Active or rec_tanks.Active or rec_hp.Active or rec_give.Active end
+local function any_active() return rec_main.Active or rec_tanks.Active or rec_hp.Active or rec_give.Active
+  or rec_music.Active end
+local music_shown = nil
 
 local function tick()
   local now = getTickCount()
@@ -401,6 +675,11 @@ local function tick()
       if rec_hp.Active then hp_step(st) end
       if rec_give.Active then give_step() end
     end
+    if rec_music.Active then music_step() end
+  end
+  if rec_music.Active then
+    local t = music_text()
+    if t ~= music_shown then rec_music.Description, music_shown = t, t end
   end
 
   if rec_main.Active and now >= stream_due then
@@ -441,6 +720,26 @@ rec_main.OnDeactivate = function(mr, before)
   return true
 end
 
+rec_music.OnActivate = function(mr, before)
+  if before then return true end
+  M.iso_tried, M.unsafe, M.swap, M.msg, music_shown = nil, nil, nil, "", nil   -- search the ISO again
+  update_timer()
+  return true
+end
+
+rec_music.OnDeactivate = function(mr, before)
+  if before then return true end
+  -- slot 0 gets the game's own theme back (heard from the next music restart)
+  if M.swap then
+    local ok, err = pcall(function() if connected() then music_restore() end end)
+    if not ok then print("Vile Randomizer: " .. tostring(err)) end
+  end
+  M.swap = nil
+  update_timer()
+  rec_music.Description = music_text()
+  return true
+end
+
 for _, r in ipairs({ rec_tanks, rec_hp, rec_give }) do
   r.OnActivate = function(mr, before) if not before then update_timer() end return true end
   r.OnDeactivate = function(mr, before) if not before then update_timer() end return true end
@@ -452,4 +751,5 @@ attach_timer.Interval = 1000
 attach_timer.OnTimer = function() pcall(connected) end
 
 rec_main.Description = OFF_TEXT
+rec_music.Description = music_text()
 getAutoAttachList().add("PPSSPPWindows64.exe")

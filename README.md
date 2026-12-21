@@ -38,6 +38,19 @@ of the two versions is running. Other releases (e.g. European) use different add
 - Optional: refill all owned sub-tanks at every stage select (after a game over or a stage clear).
 - Optional: give those two Quick Homesick items at stage select, once each, if you'd rather
   not fetch them.
+- Optional, **experimental: X's stage music in Vile's stages.** In Vile mode every Maverick stage plays the
+  same Vile theme. With this option each stage plays its own X-mode theme instead, without
+  patching your ISO: the table reads the theme from your own `.iso` file and points the game's
+  music slot at that copy while the stage loads. Nothing from the game is included in this
+  download. Details: [docs/music_fix_explained.md](docs/music_fix_explained.md).
+  - Works for all 8 Maverick stages, including Flame Mammoth's stage with frozen lava (after
+    Chill Penguin is beaten). Central Highway keeps Vile's own theme; the Sigma stages already
+    play the same music in both modes.
+  - Needs an **unpatched** ISO of the same release: an ISO already patched with a Vile music
+    fix is recognized and refused.
+  - The copy goes into 1 MB of PSP RAM (0x08F00000) that the game leaves unused. The table only
+    writes there if the area is empty (or holds its own copy), checks the copy all the time
+    while it plays, and gives the game its Vile theme back if anything changes it.
 
 ## Quick start (Cheat Engine)
 
@@ -52,6 +65,11 @@ of the two versions is running. Other releases (e.g. European) use different add
    - *Refill sub-tanks at stage select*: recommended.
    - *Give items that need Quick Homesick (at stage select)*: optional; L + R lets you fetch
      them yourself.
+   - *X stage music in Vile stages (reads your .iso)*: optional, experimental (not yet tested
+     through a whole playthrough; if anything goes wrong you hear the Vile theme). It finds your ISO through
+     PPSSPP's list of recent games when you enter a Vile stage; the entry then shows
+     `ON (<your iso>)`. If it can't find it, set `MUSIC_ISO` (below). Turned on mid-stage, it
+     takes effect at the next respawn or stage; turned off, the Vile theme comes back the same way.
    - *Keep HP full (testing)*: for testing only, not for a real playthrough. Keeps HP at its max
      while playing.
    - The *Monitor* group shows the game values and lets you set a weapon by hand.
@@ -59,7 +77,8 @@ of the two versions is running. Other releases (e.g. European) use different add
 Settings are at the top of the table's Lua script (Table → Show Cheat Table Lua Script):
 `INTERVAL_S = 30`, `ENERGY_MAX = 32` (0 = don't touch), `ROLL_ON_STAGE_START = true`,
 `HOMESICK_S = 10` (seconds of Quick Homesick per L + R; 0 = off), `ARMOR_VULCAN = true`
-(false = the Ride Armor keeps Triple 7).
+(false = the Ride Armor keeps Triple 7), `MUSIC_ISO = ""` (path of your game's `.iso` for the
+music option; empty = find it in PPSSPP's recent games).
 The table finds PSP memory through PPSSPP's own window message, so no pointer scan is needed.
 
 ## Overlay (OBS)
@@ -120,6 +139,8 @@ python tools/randomizer.py --homesick 0     # turn L + R Quick Homesick off (def
 python tools/randomizer.py --keep-armor-vulcan  # the Ride Armor keeps its own Triple 7
 python tools/tank_refill.py                 # refill owned sub-tanks at every stage select
 python tools/give_items.py                  # give the Spark Mandrill life-up + Kuwanger sub-tank at stage select
+python tools/music_fix.py                   # X stage music in Vile stages (ISO: the one PPSSPP has open)
+python tools/music_fix.py --iso "D:\path\game.iso"
 python tools/hp_lock.py                     # testing: keep HP at its max while playing
 ```
 
@@ -130,6 +151,9 @@ Other tools:
   so all of Vile stays in view; the 3:2 screenshots are shown whole).
 - `tools/make_weapon_data.py` regenerates `overlay/elements.js` and `overlay/stats.js` from
   `docs/vava_damage.md` (elements, base damage) and `docs/vava_weapons.md` (measured WE per press).
+- `python tools/music_fix.py --guard` also logs any read, write or allocation of the music
+  copy's RAM area by the game to `music_guard.log` (a check that the area really is unused).
+- `tools/iso_pack.py` lists the game's sound packs in an ISO (used by the music option).
 - `tools/snapshot.py` and `tools/diff.py` take RAM snapshots and diff them (used to find the addresses).
 
 `overlay/vile_stream.js` uses the same `window.rmState` format as the MM11 overlay, except that
@@ -141,6 +165,7 @@ Other tools:
 - [docs/findings.md](docs/findings.md): experiment log, i.e. how each address was confirmed
 - [docs/vava_weapons.md](docs/vava_weapons.md): the 45 weapons, costs and unlock rules
 - [docs/vava_damage.md](docs/vava_damage.md): boss damage chart and each weapon's element
+- [docs/music_fix_explained.md](docs/music_fix_explained.md): how the stage-music option works, in plain words
 - [docs/ppsspp_api.md](docs/ppsspp_api.md): PPSSPP v2.0.1 debugger API and window messages
 
 ## Credits and license
@@ -152,5 +177,8 @@ Code and docs: [zlib License](LICENSE). The images keep their own license:
   [overlay/CREDITS.md](overlay/CREDITS.md) for every source file.
 - Gameplay pictures on the cards: our own screenshots of the game (footage © CAPCOM).
 - Weapon names, costs and unlock rules: ainamk's wiki and the Mega Man Knowledge Base.
+- The stage-music option was inspired by FrankyBuster's *Vile Music Fix* ISO patch for the US
+  release (romhacking.net) and fsworld009's port of it to the Japanese release. Thanks to both!
+  The option works differently (in RAM, from your own ISO) and uses nothing from the patches.
 - *Rockman X: Irregular Hunter X* / *Mega Man Maverick Hunter X* © CAPCOM. This is an unofficial
   fan project, not affiliated with CAPCOM. No game files are included: you need your own copy.
