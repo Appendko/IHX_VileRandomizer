@@ -290,3 +290,12 @@ rolls only rewrite that word (addresses + words: memory_map.md §5).
   again if a savestate load put the original code back, and leaves everything alone if a word
   is unexpected. Stopping writes 0x27. Offline Lua tests pass (JP + US).
 
+## 2026-12-21 — Ride Armor: does PPSSPP's Reset clear the translated vulcan?
+
+Fresh JP PPSSPP, `ride armor`: fired (JIT translates the original vulcan), then the data-byte patch
+by direct process writes (as Cheat Engine does): still Triple 7 (as before). Then *Emulation →
+Reset* (Ctrl+B, sent to the window): the game rebooted (auto-save notice). Loaded `ride armor`
+again, patched the same way, fired: **0x22 fired** (same shot as the earlier 0x22 tests).
+Conclusion: Reset clears PPSSPP's JIT cache; restarting PPSSPP is not needed. README updated.
+Not tested: closing and reopening the game in the same window (Reset is enough).
+

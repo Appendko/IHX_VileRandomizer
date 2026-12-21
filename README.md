@@ -33,7 +33,8 @@ of the two versions is running. Other releases (e.g. European) use different add
 - **Ride Armor:** its vulcan fires the rolled arm weapon (at the vulcan's rate, no energy cost)
   instead of its usual Triple 7. Turn the table on before you first ride an armor in this
   PPSSPP session: if the armor has already fired, PPSSPP keeps the vulcan it has already
-  translated (its JIT) until you restart PPSSPP, and the armor keeps firing Triple 7.
+  translated (its JIT), and the armor keeps firing Triple 7. Fix: with the table on, use PPSSPP's
+  *Emulation → Reset* (Ctrl+B) and reload your save or savestate.
 - Optional: refill all owned sub-tanks at every stage select (after a game over or a stage clear).
 - Optional: give those two Quick Homesick items at stage select, once each, if you'd rather
   not fetch them.
