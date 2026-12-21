@@ -13,9 +13,9 @@ MAM Flame Mammoth. "X" = the intro highway fight, "X (palace)" = the Sigma Palac
 ## Weapon elements (used by the overlay)
 
 A weapon's **element** is the X-mode weapon of a Maverick it hits for **at least double its usual
-damage** (its Power: the most common value on the 8 Mavericks), so the audience can read it the
-way they know X mode. If that hit also causes a **weakness reaction** (`*`), the icon gets a
-**gold border**.
+damage** (its Power: the most common value on the 8 Mavericks) **or with a weakness reaction**
+(`*`), so the audience can read it the way they know X mode. A reaction hit is drawn with a **gold
+frame** (the icon's white frame recoloured, `elements/<KEY>_gold.webp`).
 
 | Hit on | Element (X1 weapon icon, overlay/elements/) |
 |---|---|
@@ -29,7 +29,7 @@ way they know X mode. If that hit also causes a **weakness reaction** (`*`), the
 | Flame Mammoth | Tornado — `EAG` |
 
 **Decided (user, 2026-12-21; replaces the reaction-only rule of 2026-12-20):** element = damage at
-least 2 × Power on one of the 8 Mavericks; gold border = that hit has a weakness reaction. The X,
+least 2 × Power, or a weakness reaction, on one of the 8 Mavericks; gold frame = weakness reaction. The X,
 Zero and fortress boss columns are not used. Elements often differ from the bosses that unlock the
 weapon (docs/vava_weapons.md): the unlock decides when you get it, not what it is strong against.
 
@@ -39,13 +39,13 @@ Result (generated into overlay/elements.js by tools/make_weapon_data.py; **gold*
   Brat, Egoistic Pill, Golden Right Spark; Infinity Gig Ice + Spark.
 - Shoulder: Fire Murrain Shield; Cerberus Phantom Shield + **Sting**; Nervous Ghost, Rising
   Specter, Necro Burst Sting; Straight Nightmare Sting + Tornado; Metal Crescent, Two Headed Slash,
-  Marooned Tomahawk **Boomerang**; Quick Homesick Ice + **Boomerang**.
-  Parasite Sword gets none: its reaction hit on Sting Chameleon is 6 against a usual 4.
+  Marooned Tomahawk, Parasite Sword **Boomerang** (Parasite Sword's hit is 6 against a usual 4:
+  only the reaction counts); Quick Homesick Ice + **Boomerang**.
 - Leg: Splash Hit, Bang Away Bomb Tornado; Deadstar Hug **Shield**; Peace Out Roller **Spark**;
   Stubborn Crawler **Spark** + **Shield**; Wild Horse Kick, Dragon's Wrath, Green-Eyed Lamp,
   Burning Drive **Fire**; Sea Dragon's Rage **Ice**.
 - No element: Cherry Blast, Buckshot Dance, Triple 7, Front Runner, Trident Line, Fatboy,
-  Longshot Gizmo, Parasite Sword, Bumpity Boom, Rumbling Bang, Territorial Pow, Sword Bouquet,
+  Longshot Gizmo, Bumpity Boom, Rumbling Bang, Territorial Pow, Sword Bouquet,
   Hot Icicle.
 
 Other notes from the chart: Launch Octopus takes no damage from any flamethrower except

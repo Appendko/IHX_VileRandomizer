@@ -68,7 +68,8 @@ leg weapons (00, 01, 02, 07, 14) are fired from a short jump. The game footage b
 
 Weapon icons of the eight X1 bosses (SNES *Mega Man X* menu icons), used as the
 weapon "element" markers (docs/vava_damage.md). Changes: scaled 4× (nearest neighbour), lossless WebP,
-renamed to the boss key used in `docs/vava_weapons.md`.
+renamed to the boss key used in `docs/vava_weapons.md`. `<KEY>_gold.webp` is the same icon with its white frame
+recoloured gold (tools/make_gold_elements.py).
 
 | File | Source file on megaman.fandom.com |
 |---|---|

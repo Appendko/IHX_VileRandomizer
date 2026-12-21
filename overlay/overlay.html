@@ -14,8 +14,8 @@
   instead; the roll timer waits.
   Icons: icons/<slot>_<NN>.webp (e.g. icons/arm_06.webp). Missing icons show a placeholder badge.
   Next to each weapon icon: 0-2 small X1 weapon icons, the weapon's elements: the X-mode
-  weaknesses of the Mavericks it hits for at least double its usual damage (gold border: the hit
-  also causes a weakness reaction) (elements.js + elements/<KEY>.webp; data in
+  weaknesses of the Mavericks it hits for at least double its usual damage or with a weakness
+  reaction (gold frame: the hit causes a weakness reaction) (elements.js + elements/<KEY>.webp; data in
   docs/vava_damage.md). ?elements=0 hides them (?needs=0 also works).
 -->
 <style>
@@ -85,8 +85,6 @@ body {
   image-rendering: pixelated;
   filter: drop-shadow(0 1px 2px rgba(0,0,0,0.8));
 }
-/* the hit also causes a weakness reaction */
-.needs img.weak { border-radius: 3px; box-shadow: 0 0 0 2px #ffd23f, 0 0 6px 1px rgba(255, 196, 40, 0.75); }
 
 /* placeholder until real icons exist */
 .badge {
@@ -241,11 +239,10 @@ function renderSlot(slot, idx) {
     col.className = 'needs';
     needs.forEach(function(boss) {
       var e = document.createElement('img');
-      var weak = boss.slice(-1) === '*';          // hit with a weakness reaction: gold border
+      var weak = boss.slice(-1) === '*';          // hit with a weakness reaction: gold frame
       boss = boss.replace('*', '');
-      e.src = 'elements/' + boss + '.webp';
+      e.src = 'elements/' + boss + (weak ? '_gold' : '') + '.webp';
       e.alt = boss;
-      if (weak) e.className = 'weak';
       e.onerror = function() { e.style.display = 'none'; };
       col.appendChild(e);
     });
