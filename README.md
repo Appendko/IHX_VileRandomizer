@@ -179,6 +179,5 @@ Code and docs: [zlib License](LICENSE). The images keep their own license:
 - Weapon names, costs and unlock rules: ainamk's wiki and the Mega Man Knowledge Base.
 - The stage-music option was inspired by FrankyBuster's *Vile Music Fix* ISO patch for the US
   release (romhacking.net) and fsworld009's port of it to the Japanese release. Thanks to both!
-  The option works differently (in RAM, from your own ISO) and uses nothing from the patches.
 - *Rockman X: Irregular Hunter X* / *Mega Man Maverick Hunter X* © CAPCOM. This is an unofficial
   fan project, not affiliated with CAPCOM. No game files are included: you need your own copy.

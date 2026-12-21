@@ -32,7 +32,7 @@ So the game never asks *which* song it is. It just plays whatever line 0 points 
 3. **Edit line 0 of the playlist card** so it points to that copy.
 
 From then on the game plays X's theme by itself: it loops it and replays it after each death,
-with no further help. Nothing from the hack is shipped: the music comes from your own ISO.
+with no further help. The music comes from your own ISO.
 
 ## 4. The timing problem (why the first version failed)
 
