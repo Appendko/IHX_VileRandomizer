@@ -97,6 +97,8 @@ body {
   image-rendering: pixelated;
   filter: drop-shadow(0 2px 4px rgba(0,0,0,0.9));
 }
+/* the hit also causes a weakness reaction */
+.needs img.weak { border-radius: 4px; box-shadow: 0 0 0 3px #ffd23f, 0 0 8px 2px rgba(255, 196, 40, 0.75); }
 
 .label {
   flex: 1;
@@ -239,8 +241,11 @@ function fill(slot, idx) {
   var needs = SHOW_ELEMENTS && window.weaponElements && (weaponElements[SLOTS[slot]] || [])[idx];
   (needs || []).forEach(function(boss) {
     var e = document.createElement('img');
+    var weak = boss.slice(-1) === '*';          // hit with a weakness reaction: gold border
+    boss = boss.replace('*', '');
     e.src = 'elements/' + boss + '.webp';
     e.alt = boss;
+    if (weak) e.className = 'weak';
     e.onerror = function() { e.style.display = 'none'; };
     box.appendChild(e);
   });

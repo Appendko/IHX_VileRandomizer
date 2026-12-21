@@ -12,10 +12,12 @@ MAM Flame Mammoth. "X" = the intro highway fight, "X (palace)" = the Sigma Palac
 
 ## Weapon elements (used by the overlay)
 
-A weapon's **element** is the X-mode weapon that a Maverick it hits with a weakness reaction (`*`)
-is weak to, so the audience can read it the way they know X mode:
+A weapon's **element** is the X-mode weapon of a Maverick it hits for **at least double its usual
+damage** (its Power: the most common value on the 8 Mavericks), so the audience can read it the
+way they know X mode. If that hit also causes a **weakness reaction** (`*`), the icon gets a
+**gold border**.
 
-| Weakness reaction on | Element (X1 weapon icon, overlay/elements/) |
+| Hit on | Element (X1 weapon icon, overlay/elements/) |
 |---|---|
 | Chill Penguin | Fire — `MAM` |
 | Spark Mandrill | Ice — `PEN` |
@@ -26,18 +28,25 @@ is weak to, so the audience can read it the way they know X mode:
 | Storm Eagle | Sting — `CHA` |
 | Flame Mammoth | Tornado — `EAG` |
 
-**Decided (user, 2026-12-20):** the overlay shows an element only for a weakness reaction on one of
-the 8 Mavericks. Extra damage without a reaction gets no icon (e.g. Rocket Punches on Armadillo,
-Lasers on Storm Eagle), and weapons with no reaction anywhere get none. The X, Zero and fortress
-boss columns are not used. These elements often differ from the bosses that unlock the weapon
-(docs/vava_weapons.md): the unlock decides when you get it, not what it is strong against.
+**Decided (user, 2026-12-21; replaces the reaction-only rule of 2026-12-20):** element = damage at
+least 2 × Power on one of the 8 Mavericks; gold border = that hit has a weakness reaction. The X,
+Zero and fortress boss columns are not used. Elements often differ from the bosses that unlock the
+weapon (docs/vava_weapons.md): the unlock decides when you get it, not what it is strong against.
 
-Result (generated into overlay/elements.js by tools/make_weapon_data.py):
-- Arm: Missiles (all 5) Torpedo.
-- Shoulder: Cerberus Phantom Sting; Cutters (all 5) Boomerang.
-- Leg: Deadstar Hug Shield; Peace Out Roller Spark; Stubborn Crawler Shield + Spark;
-  Wild Horse Kick, Dragon's Wrath, Green-Eyed Lamp, Burning Drive Fire; Sea Dragon's Rage Ice.
-- Every other weapon: no element.
+Result (generated into overlay/elements.js by tools/make_weapon_data.py; **gold** = reaction):
+- Arm: Zip Zapper Shield; Distance Needler Ice; Humerus Crush, Popcorn Demon, Lost Lamb **Torpedo**;
+  Banzai Beetle **Torpedo** + Tornado; Serotinal Bullet Ice + **Torpedo**; Go-Getter Right, Spoiled
+  Brat, Egoistic Pill, Golden Right Spark; Infinity Gig Ice + Spark.
+- Shoulder: Fire Murrain Shield; Cerberus Phantom Shield + **Sting**; Nervous Ghost, Rising
+  Specter, Necro Burst Sting; Straight Nightmare Sting + Tornado; Metal Crescent, Two Headed Slash,
+  Marooned Tomahawk **Boomerang**; Quick Homesick Ice + **Boomerang**.
+  Parasite Sword gets none: its reaction hit on Sting Chameleon is 6 against a usual 4.
+- Leg: Splash Hit, Bang Away Bomb Tornado; Deadstar Hug **Shield**; Peace Out Roller **Spark**;
+  Stubborn Crawler **Spark** + **Shield**; Wild Horse Kick, Dragon's Wrath, Green-Eyed Lamp,
+  Burning Drive **Fire**; Sea Dragon's Rage **Ice**.
+- No element: Cherry Blast, Buckshot Dance, Triple 7, Front Runner, Trident Line, Fatboy,
+  Longshot Gizmo, Parasite Sword, Bumpity Boom, Rumbling Bang, Territorial Pow, Sword Bouquet,
+  Hot Icicle.
 
 Other notes from the chart: Launch Octopus takes no damage from any flamethrower except
 Sea Dragon's Rage.

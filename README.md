@@ -71,9 +71,10 @@ Add a **Browser Source** → *Local file*:
 | `overlay/cards.html` | 340 × 330 | Optional: on every roll, the three new weapons are dealt as cards (gameplay picture, icon, name, Power / WE blocks), one per second, each covering most of the last; the stack stays 2 s, then fades. L + R deals one Quick Homesick card, and the rolled shoulder card when it comes back |
 
 Next to each weapon icon, 0–2 small X1 weapon icons show the weapon's **element**: the X-mode
-weakness it hits. A Missile shows the Homing Torpedo icon because Missiles make Boomerang
-Kuwanger react like Homing Torpedo does in X mode. Only hits with a weakness reaction count
-(source: the MMKB damage chart, [docs/vava_damage.md](docs/vava_damage.md)); most weapons have none.
+weakness it hits. A weapon gets an element for each Maverick it hits for at least double its usual
+damage; e.g. Missiles show the Homing Torpedo icon because they hit Boomerang Kuwanger hard, like
+Homing Torpedo does in X mode. A **gold border** means that hit also causes a weakness reaction
+(source: the MMKB damage chart, [docs/vava_damage.md](docs/vava_damage.md)).
 
 Each card is coloured by its slot, after the PSP button that fires it: □ arm pink,
 △ shoulder green, ○ leg red. Two rows of blocks show the weapon's **Power** (its usual damage
