@@ -90,6 +90,11 @@ Add a **Browser Source** → *Local file*:
 | `overlay/overlay.html` | 1200 × 72 | Countdown bar with the 3 weapons; turns green and counts the 10 s down during L + R Quick Homesick |
 | `overlay/cards.html` | 340 × 330 | Optional: on every roll, the three new weapons are dealt as cards (gameplay picture, icon, name, Power / WE blocks), one per second, each covering most of the last; the stack stays 2 s, then fades. L + R deals one Quick Homesick card, and the rolled shoulder card when it comes back |
 
+<img src="media/cards_deal_en.webp" alt="cards.html dealing a new loadout" width="340">
+
+`cards.html` dealing a roll (also in [Japanese](media/cards_deal_ja.webp) and
+[Chinese](media/cards_deal_zh.webp)).
+
 Next to each weapon icon, 0–2 small X1 weapon icons show the weapon's **element**: the X-mode
 weakness it hits. A weapon gets an element for each Maverick it hits for at least double its usual
 damage or with a weakness reaction; e.g. Missiles show the Homing Torpedo icon because they hit
