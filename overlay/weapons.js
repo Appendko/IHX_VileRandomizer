@@ -54,5 +54,14 @@ var weaponNames = {
   "Arm",
   "Shoulder",
   "Leg"
- ]
+ ],
+ "traits": {
+  "heavy": "Heavy",
+  "light": "Light",
+  "rapid": "Rapid",
+  "wasted": "Wasted",
+  "giants": "Giant's",
+  "fairys": "Fairy's",
+  "legendary": "Legendary"
+ }
 };

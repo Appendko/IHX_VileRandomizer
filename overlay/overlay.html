@@ -17,6 +17,8 @@
   weaknesses of the Mavericks it hits for at least double its usual damage or with a weakness
   reaction (gold frame: the hit causes a weakness reaction) (elements.js + elements/<KEY>.webp; data in
   docs/vava_damage.md). ?elements=0 hides them (?needs=0 also works).
+  Weapon traits on: the stream also has "attr", one {trait, power, we, rate, elements} per slot. The trait
+  is a coloured label above the weapon's name; a double arrow with x2 / x1.5 = fires faster.
 -->
 <style>
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -148,6 +150,15 @@ body {
   font-style: italic;
   letter-spacing: 0.04em;
 }
+/* weapon traits (only when the stream has "attr"); colours as in cards.html */
+.k-heavy { --t: #ff9d3c; } .k-light { --t: #8fe3ff; } .k-rapid { --t: #7dff9a; } .k-wasted { --t: #b5b0a0; }
+.k-giants { --t: #ff5a4a; } .k-fairys { --t: #ff9be8; } .k-legendary { --t: #ffd84a; }
+.text { display: flex; flex-direction: column; min-width: 0; }
+.text .weapon-name { line-height: 28px; }
+.trait { display: flex; align-items: center; gap: 7px; font-size: 15px; font-weight: 800; line-height: 18px; text-transform: uppercase; }
+.trait b { padding: 0 8px; border-radius: 8px; background: var(--t); color: #1a1020; }
+.trait i { font-style: normal; color: #7dff9a; text-shadow: 0 1px 3px #000; }
+.trait svg { width: 14px; height: 10px; margin-right: 3px; }
 </style>
 </head>
 <body>
@@ -232,7 +243,10 @@ function renderSlot(slot, idx) {
     };
     el.appendChild(img);
   }
-  var needs = SHOW_ELEMENTS && window.weaponElements && (weaponElements[SLOTS[slot]] || [])[idx];
+  // rerolled boss weaknesses (randomizer.py --weaknesses) come with the stream
+  var attr = state.attr && state.attr[slot];
+  var needs = SHOW_ELEMENTS && (attr ? attr.elements
+    : window.weaponElements && (weaponElements[SLOTS[slot]] || [])[idx]);
   if (needs && needs.length) {
     if (el.firstChild) el.firstChild.classList.add('has-needs');
     var col = document.createElement('div');
@@ -251,7 +265,18 @@ function renderSlot(slot, idx) {
   var name = document.createElement('span');
   name.className = 'weapon-name';
   name.textContent = (weaponNames[SLOTS[slot]] || [])[idx] || '—';
-  el.appendChild(name);
+  var k = attr && attr.trait !== 'standard' ? attr.trait : null;
+  el.className = 'slot' + (k ? ' k-' + k : '');
+  if (!k) { el.appendChild(name); return; }
+  var text = document.createElement('div'), tr = document.createElement('div');
+  text.className = 'text';
+  tr.className = 'trait';
+  tr.innerHTML = '<b></b>' + (attr.rate > 1 ? '<i><svg viewBox="0 0 18 13" fill="currentColor">' +
+    '<path d="M0 0L9 6.5L0 13ZM9 0L18 6.5L9 13Z"/></svg>\u00d7' + attr.rate + '</i>' : '');
+  tr.firstChild.textContent = (weaponNames.traits || {})[k] || k;
+  text.appendChild(tr);
+  text.appendChild(name);
+  el.appendChild(text);
 }
 
 function frame() {
@@ -287,7 +312,8 @@ function frame() {
 
     var icons = state.icon || [null, null, null];
     for (var i = 0; i < 3; i++) {
-      if (icons[i] !== shown[i]) { renderSlot(i, icons[i]); shown[i] = icons[i]; }
+      var key = icons[i] + (state.attr ? ' ' + state.attr[i].trait + state.attr[i].elements : '');
+      if (key !== shown[i]) { renderSlot(i, icons[i]); shown[i] = key; }
     }
     timeLabel.textContent = Math.ceil(remaining / 1000) + ' s';
   }

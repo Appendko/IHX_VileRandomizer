@@ -26,6 +26,11 @@ patch as the Cheat Engine table (whose writes the JIT does not see for code, onl
 When the randomizer stops, the word goes back to Triple 7; the patched code then behaves like
 the original.
 
+Weapon traits and boss weaknesses (off by default): --traits gives each of the 45 weapons a
+trait, --weaknesses gives the 8 Mavericks new weak weapons. The set is fixed until the tool is
+started again; it prints a run code, and --attr-seed CODE replays that run. The original tables
+come back when the randomizer stops.
+
 Addresses: tools/versions.py, docs/memory_map.md.
 
 Usage:
@@ -34,6 +39,8 @@ Usage:
   python tools/randomizer.py --energy-max 0  # don't touch the weapon-energy max (default keeps it >= 32)
   python tools/randomizer.py --homesick 0    # turn the L+R Quick Homesick off (default 10 s)
   python tools/randomizer.py --keep-armor-vulcan  # the Ride Armor keeps its own Triple 7
+  python tools/randomizer.py --traits --weaknesses                    # new random set
+  python tools/randomizer.py --traits --weaknesses --attr-seed 48213  # replay run 48213
 Stop with Ctrl+C.
 """
 from __future__ import annotations
@@ -50,6 +57,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ppsspp_client import PPSSPP, PPSSPPError  # noqa: E402
 from websockets.exceptions import ConnectionClosed  # noqa: E402
 import versions  # noqa: E402
+from attr_tables import AttrTables  # noqa: E402
+from attributes import MAX_CODE, AttributeSet  # noqa: E402
+from fire_rate import FireRate  # noqa: E402
 from game_state import ST_READY, ST_PLAY, StateTracker, state_name  # noqa: E402
 
 
@@ -67,6 +77,8 @@ ARMOR_DATA_OP = 0x34000000
 ARMOR_SHOT_ORIG = 0x27
 ARM_SHOT = [0x23, 0x24, 0x25, 0x26, 0x27, 0x22, 0x31, 0x32, 0x33, 0x34,
             0x28, 0x29, 0x2A, 0x2B, 0x2C]
+# Fire mode per arm weapon (game table 0x089AF109): 0 fires while held, 4 missiles, 3 rocket punches
+ARM_MODE = [0] * 5 + [4] * 5 + [3] * 5
 
 
 POLL_S = 0.05
@@ -81,13 +93,20 @@ def write_stream(path: Path, state: dict) -> None:
     tmp = path.with_suffix(".tmp")
     tmp.write_text("window.rmState=" + json.dumps(state, separators=(",", ":")) + ";",
                    encoding="utf-8")
-    os.replace(tmp, path)
+    for _ in range(5):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:  # another program is reading the file right now
+            time.sleep(0.01)
+    # still busy: skip it, the next write comes in 0.2 s
 
 
 class Randomizer:
     def __init__(self, pp: PPSSPP, a, interval_s: float, energy_max: int | None,
                  roll_on_stage: bool, stream: Path, rng: random.Random, log=print,
-                 homesick_s: float = 10.0, armor_vulcan: bool = True):
+                 homesick_s: float = 10.0, armor_vulcan: bool = True,
+                 attrs: AttributeSet | None = None):
         self.pp = pp
         self.a = a  # address table of the running game version (versions.py)
         self.interval_ms = int(interval_s * 1000)
@@ -109,6 +128,7 @@ class Randomizer:
         self.combo_held = True          # needs a fresh L+R press
         self.armor_vulcan = armor_vulcan  # Ride Armor fires the rolled arm weapon
         self.armor_warned = False
+        self.attrs = attrs  # weapon traits + boss weaknesses of this run (None = off)
 
     def pick(self) -> list[int]:
         """A new weapon in every slot: never the one the slot has now."""
@@ -125,6 +145,7 @@ class Randomizer:
         self.rolls += count
         self.log(f"[{time.strftime('%H:%M:%S')}] {'roll #%d' % self.rolls if count else 'rewrite'} ({reason}): "
                  f"arm={loadout[0]} shoulder={loadout[1]} leg={loadout[2]}"
+                 + (" traits=" + "/".join(i["trait"] for i in self.attr_info()) if self.attrs else "")
                  + ("" if ok else f"  READBACK MISMATCH rt={rt.hex()} save={sv.hex()}"))
 
     def set_armor_shot(self, shot: int) -> bool:
@@ -147,13 +168,27 @@ class Randomizer:
         if self.armor_vulcan and self.loadout is not None:
             self.set_armor_shot(ARM_SHOT[self.loadout[0]])
 
+    def sync_arm_mode(self) -> None:
+        """The game sets the fire mode only at stage start / respawn; without this the arm weapon
+        keeps the hold / tap behaviour of the weapon the stage was started with."""
+        mode = ARM_MODE[self.loadout[0]]
+        if self.attrs and self.attrs.rate(self.loadout[0]) != (1, 1):
+            mode = 0  # a faster arm weapon fires while held: nobody can tap that fast
+        if self.pp.read_u8(self.a.ARM_MODE) != mode:
+            self.pp.write_u8(self.a.ARM_MODE, mode)
+
     def restore_armor(self) -> None:
         if self.armor_vulcan:
             self.set_armor_shot(ARMOR_SHOT_ORIG)
 
+    def attr_info(self) -> list[dict]:
+        return [self.attrs.info(slot * 15 + w) for slot, w in enumerate(self.loadout)]
+
     def stream_state(self) -> dict:
         icons = self.loadout if self.loadout is not None else None
+        attr = {"attr": self.attr_info()} if self.attrs and icons else {}
         return {
+            **attr,
             "active": True,
             "icon": icons,
             "interval": self.interval_ms,
@@ -200,6 +235,9 @@ class Randomizer:
         rt = list(self.pp.read(self.a.RT_LOADOUT, 3))
         if rt != self.loadout:
             self.apply(self.loadout, f"game had {rt}, e.g. savestate load", count=False)
+        self.sync_arm_mode()
+        if self.attrs:
+            FireRate(self.pp, self.a).step(self.loadout, self.attrs.rate)
         self.sync_armor()  # the arm weapon changed, or a savestate load put the code back
 
         if self.energy_max is not None:
@@ -287,6 +325,10 @@ def main(argv: list[str]) -> int:
                     help="don't change the Ride Armor's vulcan (default: it fires the rolled arm weapon)")
     ap.add_argument("--no-stage-roll", action="store_true",
                     help="don't roll on stage entry (keep the equip-screen loadout until the timer)")
+    ap.add_argument("--traits", action="store_true", help="give every weapon a random trait")
+    ap.add_argument("--weaknesses", action="store_true", help="give the 8 Mavericks new weak weapons")
+    ap.add_argument("--attr-seed", type=int, default=0, metavar="CODE",
+                    help=f"run code 1-{MAX_CODE} for --traits/--weaknesses (default 0 = random)")
     ap.add_argument("--seed", type=int, default=None)
     ap.add_argument("--stream", type=Path, default=DEFAULT_STREAM)
     ap.add_argument("--duration", type=float, default=None, help="stop after N seconds (testing)")
@@ -297,6 +339,8 @@ def main(argv: list[str]) -> int:
         ap.error("--energy-max must be 0..255")
     if a.homesick < 0:
         ap.error("--homesick must be >= 0")
+    if not 0 <= a.attr_seed <= MAX_CODE:
+        ap.error(f"--attr-seed must be 0..{MAX_CODE}")
     if a.energy_max == 0:
         a.energy_max = None
 
@@ -306,6 +350,11 @@ def main(argv: list[str]) -> int:
           + (f", energy max >= {a.energy_max}" if a.energy_max else "")
           + (f", L+R = Quick Homesick for {a.homesick:g}s" if a.homesick else "")
           + ". Ctrl+C to stop.")
+    attrs = None
+    if a.traits or a.weaknesses:
+        code = a.attr_seed or random.randint(1, MAX_CODE)
+        attrs = AttributeSet(code, a.traits, a.weaknesses)
+        print(f"Weapon attributes: run {code}")
     t0 = time.monotonic()
     timed_out = lambda: a.duration is not None and time.monotonic() - t0 >= a.duration
     r = None
@@ -316,12 +365,16 @@ def main(argv: list[str]) -> int:
             try:
                 with PPSSPP() as pp:
                     addr = check_game(pp)
+                    tables = AttrTables(pp, addr, attrs) if attrs and addr.WE_BLOCK else None
+                    if attrs and tables is None:
+                        print(f"Weapon traits are not available for the {addr.name} version yet.")
                     if r is None:
                         r = Randomizer(pp, addr, a.interval, a.energy_max, not a.no_stage_roll,
                                        a.stream, rng, homesick_s=a.homesick,
                                        armor_vulcan=not a.keep_armor_vulcan)
                     else:  # reconnected: keep timer and loadout, re-read the state
                         r.pp, r.a, r.state = pp, addr, None
+                    r.attrs = attrs if tables else None
                     print(f"Connected to PPSSPP ({addr.name} version).")
                     waiting_msg = None
                     last_us = None
@@ -334,6 +387,8 @@ def main(argv: list[str]) -> int:
                             us = pp.cpu_status()["us"]
                             dt = 0.0 if last_us is None else min(max(us - last_us, 0) / 1000, 200.0)
                             last_us = us
+                            if tables:
+                                tables.step()
                             r.step(dt)
                             if now - last_stream >= STREAM_S:
                                 write_stream(a.stream, r.stream_state())
@@ -344,6 +399,11 @@ def main(argv: list[str]) -> int:
                             r.restore_armor()  # the armor gets its Triple 7 back
                         except Exception:
                             pass
+                        try:
+                            if tables:
+                                tables.restore()
+                        except Exception as e:
+                            print(f"Weapon tables NOT restored ({e}): reset the game (Ctrl+B)")
             except (PPSSPPError, OSError, WrongGame, ConnectionClosed) as e:
                 write_stream(a.stream, {"active": False})
                 msg = str(e) or type(e).__name__

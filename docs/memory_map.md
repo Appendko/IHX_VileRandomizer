@@ -73,6 +73,9 @@ Values are *cleared save* / *new-playthrough save* unless stated.
 |---|---|---|---|---|
 | `0x08A32262..65` | −0xBE | u8 ×4 | **Sub-tanks, pause-menu working copy.** Opening the pause menu copies save `0x08A271AC` → here; using a tank changes only this copy (used tank removed, the rest shift left); closing the menu copies it back to the save copy. Stage start does **not** touch it | Menu open: `11000000` → `20100800`; use tank 1 → `10080000`; close → save `10080000` |
 | `0x08A32345` | +0x25 | u8 | **Vile's action**: 01 idle, 02/03 walk, 05/06/07 jump/fall, 07 arm fire, 19 shoulder fire, **1A leg fire** (a flamethrower stays 1A while its flame lasts). Changing the leg weapon while 1A leaves him stuck flaming | Logged per action and per leg weapon; stuck test (docs/findings.md, 2026-12-20) |
+| `0x08A32390` | +0x70 | u8 | Burst counter: index of the shot being fired (Trident Line 0-2, Longshot Gizmo 0-4) | Disassembly `0x0883AEA8` + logged; docs/findings.md, 2026-12-22 |
+| `0x08A323FB` | +0xDB | u8 | 1 = current animation finished; writing 1 during a burst fires the next shot at once | docs/findings.md, 2026-12-22 |
+| `0x08A323FF` | +0xDF | u8 | Animation speed (1 normal, 2 / 4 in bursts), set again at each new animation; writable, makes shoulder / leg weapons fire faster | docs/findings.md, 2026-12-22 |
 | `0x08A3262C` | +0x30C | u32 | Player **HP**, 32 = full. Writing 0 kills Vile | Write 4 → HUD bar 4; write 0 → death + respawn |
 | `0x08A3264C` | +0x32C | f32 | Current **weapon energy**, one pool for all 3 slots. Firing subtracts the weapon's WE per shot (its own value, not the equip cost; table in docs/vava_weapons.md; Necro Burst takes all 32). Refill per frame = `(max/3 + 16) / 120` (0.2222 at max 32), every frame, before the shot, capped at max | HUD code reads it; write breakpoint caught the refill code |
 | `0x08A3267A` | +0x35A | u8 | **Runtime arm weapon**, read live: a write changes the weapon fired and the HUD icon at once | All 15 values fired |
@@ -149,7 +152,7 @@ SELECT closes it: 6 → 3). The randomizer uses L + R together for Quick Homesic
 | `0x0881E6D8..0x0881E6FC` | HUD: HP bar steps HUD+0x1E toward HUD+0x1C (calls `0x08915EC0` with `0x089F1C60` = the sound object (§5a), so a sound effect) |
 | `0x088418A8..0x08841920` | Weapon energy refill (`lbu 0x360(s0)` = max; skipped when player+0x69 == 0) |
 | `0x0883B90C` / `0x0883B910` | On-foot fire: writes the weapon's **shot type** to player+0x3D2 and a slot code to +0x3D3 |
-| `0x0883C550` | On-foot shot spawn `(player, …)`: `0x0880689C(6, player+0x3D2)` → class, constructs the shot, shot+0x68 = 6, +0x69 = shot type, +0x6B = 0; then subtracts WE (tables at `0x089AEFF0` / `0x089AF030` / `0x089AF078` by slot) |
+| `0x0883C550` | On-foot shot spawn `(player, …)`: `0x0880689C(6, player+0x3D2)` → class, constructs the shot, shot+0x68 = 6, +0x69 = shot type, +0x6B = 0; then subtracts WE (tables at `0x089AEFF0` / `0x089AF02C` / `0x089AF078` by slot, §5c) |
 | `0x0880689C` | Class lookup `(category, id)`; category 6 = shots |
 | **`0x08942D00`** | **Ride Armor vulcan: `ori a1,zero,0x27`** = shot type passed to `0x0880689C` (original word `0x34050027`) |
 | **`0x08942D28`** | **Ride Armor vulcan: `ori a2,zero,0x27`** = shot type stored in shot+0x69 (original `0x34060027`). The armor sets shot+0x6B = 1 and charges no WE |
@@ -202,6 +205,45 @@ scene (equip screen, stage), cleared and refilled at each scene load. Verified 2
 | `0x08915938` `(obj, stage)` | `ptr[i] = base + offset[i]` for all 128 slots, base = u32 at `0x089B50D8 + mode*0x80 + stage*8`. Called from `0x088202F4`, **at the end of the stage-start jingle, ~9 s after the pack was read and just before the theme starts** (pointers stay 0 until then) |
 | `0x08915D78` `(obj, track)` | Starts music: `0x0891F7E8(obj+0x224 player, ptr[track], size[track])` |
 | `0x0891F614` `(player, buf, size)` | Calls `sceAtracSetDataAndGetID(buf, size)` (whole track in RAM, loop forever) |
+
+---
+
+## 5c. Weapon attribute tables (JP, static data; found 2026-12-22)
+
+All plain data, read on every shot / hit, so a write applies at once. "Live" = tested by writing;
+"read" = decoded from the code or matched to known values only. **US = JP + 0x670** for the energy
+block (`0x089AF660`) and the damage table (`0x089AE230`), same contents; the US damage routine is at `0x08838038` (+0x660).
+Both found by content and tested live (2026-12-22).
+
+| Address | Type | Meaning | How verified |
+|---|---|---|---|
+| `0x089AEFF0` / `0x089AF02C` | f32[15] each | WE per shot, arm / shoulder | Live (arm #0: 1.6 → 16); all values match vava_weapons.md |
+| `0x089AF068` | u8[15] | Shoulder shots per press (1,3,1,1,5,…). Also multiplies the WE needed to fire (`0x0883B958`) | Read |
+| `0x089AF078` | f32[15] | WE needed to start firing, leg | Read |
+| `0x089AF0B4` | f32[5] | WE charged by leg #10–14 (0.4, 0.36, 0.625, 0.5 per frame; 20 at once) | Read |
+| `0x089AF0C8` | u32[5] | Leg #10–14 flame duration in frames (40, 50, 32, 40, 20) | Read |
+| `0x089AF0DC` / `0x089AF0EB` / `0x089AF0FA` | u8[15] each | **Weapon → shot type**, arm / shoulder / leg | Live: arm #0 → 0x42, 0x21, 0x33 fired Necro Burst, Bumpity Boom, Lost Lamb. The WE charged stays the original weapon's |
+| `0x089AF118` | u8[15] | **Arm fire delay** in frames, loaded into player+0x3C8 at each shot (7, 3, 4, 20, 2, 10 ×5, 2, 2, 2, 60, 2) | Live: Cherry Blast 7 → 0 = 8 → 27.5 shots/s, → 30 = 2/s; Golden Right 60 → 5 = 1 → 5/s |
+| `0x089AF109` | u8[15] | **Arm fire mode**: 0 vulcans (fires while held), 4 missiles, 3 rocket punches (one shot per press). Copied to player+0x3D7 (`0x08A326F7`) at stage start / respawn **only** | Live: +0x3D7 = 4 stops Cherry Blast's hold fire; 0 gives Humerus Crush hold fire |
+| **`0x089ADBC0`** | u16[22][73] | **Damage: [target class][damage id]**, row = 146 bytes. Class = target+0x314, id = shot+0x314 | Live: also on Chill Penguin and Flame Mammoth (damage and reaction 3); id 25 set to 9 → HP 30 → 21. Matches the wiki chart on 578 of 585 values |
+| `0x089AE84C` | u8[0x51] | Shot type → damage id (used by `0x0883789C`; normal shots get their id in their constructor) | Read |
+
+Damage ids: Vile's 45 weapons have ids 25–69, one each, in list order (arm, shoulder, leg), except
+Metal Crescent 51 and Quick Homesick 50.
+
+Boss classes (from the wiki chart): X highway 1, Kuwanger 4, Penguin 7, Mammoth 8, Armadillo 9,
+Chameleon 10, Mandrill **and** Bospider 11, Eagle **and** Rangda 15, Octopus 16, X palace 17, Zero 18.
+Mammoth differs from the chart for Serotinal Bullet (3, chart 2) and Longshot Gizmo (6, chart 3);
+Octopus for arm #13 (6, chart 3) and the flamethrowers leg #10/11/12/14 (1/1/2/6, chart 0).
+
+Damage word: low byte = damage; `0x0700` = reaction field (3 on weakness hits, copied to target+0x356);
+`0x0800` = no flinch; `0x1000` = extra call `0x08837764(target, shot+8)`; `0x2000` = shot not used up on a
+kill; `0x4000` = shot survives the hit (live); `0x8000` = deflected. **`0x0000` = no collision at all**: leave
+those cells alone (a class 21 object became hittable when its 0 was overwritten).
+
+Hit code: `0x08818140` (targets × shots) → `0x08837784` (can hit?) → `0x088379D8(target, shot)` (damage).
+Object fields (JP; US HP is at +0x314): +0x30C u16 HP, +0x30E u16 contact damage, +0x314 u8 class / damage id.
+Shot speeds are constants inside each shot's code (`0x08849000–0x08858700`), not a table.
 
 ---
 

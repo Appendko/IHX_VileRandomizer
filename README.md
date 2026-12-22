@@ -38,6 +38,8 @@ of the two versions is running. Other releases (e.g. European) use different add
 - Optional: refill all owned sub-tanks at every stage select (after a game over or a stage clear).
 - Optional: give those two Quick Homesick items at stage select, once each, if you'd rather
   not fetch them.
+- Optional: **weapon traits + boss weaknesses**: every weapon gets a random trait and the 8 Mavericks get
+  new weaknesses ([below](#weapon-traits--boss-weaknesses)).
 - Optional, **experimental: X's stage music in Vile's stages.** In Vile mode every Maverick stage plays the
   same Vile theme. With this option each stage plays its own X-mode theme instead, without
   patching your ISO: the table reads the theme from your own `.iso` file and points the game's
@@ -62,6 +64,8 @@ of the two versions is running. Other releases (e.g. European) use different add
    It attaches to PPSSPP by itself.
 4. Press **Ctrl+A** (or tick `-- press CTRL-A to start --`). The entry shows the countdown and
    the current weapons.
+   - *Weapon traits + boss weaknesses*: optional; tick = a new random set (see below).
+   - *Play a run code (same set as a friend's)*: asks for a run code and starts that set.
    - *Refill sub-tanks at stage select*: recommended.
    - *Give items that need Quick Homesick (at stage select)*: optional; L + R lets you fetch
      them yourself.
@@ -81,13 +85,44 @@ Settings are at the top of the table's Lua script (Table → Show Cheat Table Lu
 music option; empty = find it in PPSSPP's recent games).
 The table finds PSP memory through PPSSPP's own window message, so no pointer scan is needed.
 
+## Weapon traits + boss weaknesses
+
+Tick *Weapon traits + boss weaknesses* and each of the 45 weapons gets one trait:
+
+| Trait | Chance | Damage | Energy per shot | Fire rate |
+|---|---|---|---|---|
+| Standard | 24% | ×1 | ×1 | normal |
+| Heavy | 18% | ×2 | ×2 | normal |
+| Light | 16% | ×½ | ×¼ | ×2 |
+| Rapid | 16% | ×1 | ×1 | ×2 |
+| Wasted | 14% | ×½ | ×1.5 | normal |
+| Giant's | 4% | ×3 | ×3 | normal |
+| Fairy's | 4% | ×1 | ×⅛ | ×2 |
+| Legendary | 4% | ×2 | ×½ | ×1.5 |
+
+The 8 Mavericks also get new weaknesses: as many weapons as in the original game, but other ones.
+The overlay shows the traits, and the element icons show the new weaknesses.
+
+- **Want a new set? Untick the box and tick it again.** The set stays the same through deaths, stages, savestates
+  and loadout rolls.
+- **Sharing a set:** the row shows the run code (e.g. *run 48213*). A friend ticks *Play a run code* and types it;
+  the Japanese and US versions give the same set. Both need the same version of this table.
+- The option also works without the loadout randomizer.
+- Arm weapons that fire faster also fire while you hold the button.
+- Fire rates are approximate; the real factor differs a little per weapon.
+- The flamethrowers and Triple 7 never fire faster and can't be Rapid. On them, and on weapons that
+  do 1 damage, Light only halves the energy cost.
+- A weapon doesn't get Heavy, Giant's or Wasted if one press would then cost more than the full 32 energy.
+- **Untick the box before you close Cheat Engine**: that puts the original values back. If you forget, they stay changed
+  until you reset the game (Ctrl+B in PPSSPP) or close PPSSPP.
+
 ## Overlay (OBS)
 
 Add a **Browser Source** → *Local file*:
 
 | File | Size | Shows |
 |---|---|---|
-| `overlay/overlay.html` | 1200 × 72 | Countdown bar with the 3 weapons; turns green and counts the 10 s down during L + R Quick Homesick |
+| `overlay/overlay.html` | 1200 × 72 | Countdown bar with the 3 weapons; turns green and counts the 10 s down during L + R Quick Homesick. With weapon traits on, a label above each name shows the trait and a faster fire rate |
 | `overlay/cards.html` | 340 × 330 | Optional: on every roll, the three new weapons are dealt as cards (gameplay picture, icon, name, Power / WE blocks), one per second, each covering most of the last; the stack stays 2 s, then fades. L + R deals one Quick Homesick card, and the rolled shoulder card when it comes back |
 
 <img src="media/cards_deal_en.webp" alt="cards.html dealing a new loadout" width="340">
@@ -113,6 +148,8 @@ URL options (combine with `&`, e.g. `cards.html?lang=zh&hold=3`):
 | `?lang=ja`, `?lang=zh` | Japanese / Chinese weapon names (default: browser language, else English) |
 | `?elements=0` | Hide the element icons (`?needs=0` also works) |
 | `?stats=0` | Cards only: hide the Power / WE blocks |
+| `?gap=24` | Cards only: pixels between the left edges of two cards (default 24; from 200 on every card stays readable, 250 = side by side). Browser source width = 300 + 2 × gap |
+| `?trait=frame` | Cards only, with weapon traits on: trait name beside the slot name and a frame in the trait's colour (default: a tab on the picture) |
 | `?deal=1` | Cards only: seconds between cards (default 1) |
 | `?hold=2` | Cards only: seconds the full stack stays after the last card (default 2) |
 | `?mode=always` | Cards only: keep the stack visible until the next roll |
@@ -142,6 +179,8 @@ python tools/randomizer.py --energy-max 0   # don't touch the weapon-energy max
 python tools/randomizer.py --no-stage-roll  # keep the equip-screen loadout until the first timer roll
 python tools/randomizer.py --homesick 0     # turn L + R Quick Homesick off (default 10 s)
 python tools/randomizer.py --keep-armor-vulcan  # the Ride Armor keeps its own Triple 7
+python tools/randomizer.py --traits --weaknesses  # weapon traits + boss weaknesses, new random set
+python tools/randomizer.py --traits --weaknesses --attr-seed 48213  # the set of run code 48213
 python tools/tank_refill.py                 # refill owned sub-tanks at every stage select
 python tools/give_items.py                  # give the Spark Mandrill life-up + Kuwanger sub-tank at stage select
 python tools/music_fix.py                   # X stage music in Vile stages (ISO: the one PPSSPP has open)
@@ -150,7 +189,8 @@ python tools/hp_lock.py                     # testing: keep HP at its max while 
 ```
 
 Other tools:
-- `tools/build_ct.py` builds `IHX_VileRandomizer.CT` from `ct/vile_randomizer.lua`.
+- `tools/build_ct.py` builds `IHX_VileRandomizer.CT` from `ct/vile_randomizer.lua` and
+  `ct/attributes.lua` (weapon traits; `python -m unittest discover tests` compares it with the Python version).
 - `lua ct/test_logic.lua` runs the table's logic against a simulated game.
 - `tools/make_pic_crops.py` regenerates `overlay/crops.js` (where each card picture is cropped,
   so all of Vile stays in view; the 3:2 screenshots are shown whole).

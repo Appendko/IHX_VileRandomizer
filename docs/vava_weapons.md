@@ -128,7 +128,8 @@ everything twice with identical results.
   first (capped at the max), then the shot is subtracted.
 - A weapon **does not fire** when the energy is below its WE per shot (Necro Burst from 20: nothing).
 - The WE per shot is **not** the equip-screen cost: it is its own value per weapon.
-- Holding the button does not fire again (every weapon: one shot or burst per press), except
+- (Corrected 2026-12-22: vulcans do fire while held, if the stage was started with a vulcan;
+  memory_map.md §5c, `0x089AF109`.) Holding the button does not fire again (every weapon: one shot or burst per press), except
   the flamethrowers, whose flame drains every frame while it burns.
 
 "WE / press" = everything one press uses. Equip-screen cost (ainamk) for comparison.

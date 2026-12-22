@@ -529,3 +529,239 @@ models). Also mapped: volatile memory 0x08400000 (4 MB), not used.
   "ON (Mega Man Maverick Hunter X.iso)", X theme; Flame Mammoth's stage (normal, stage 7) →
   X theme. Then (after beating Chill Penguin) the frozen-lava stage (13) → X theme; untick in
   stage + respawn → Vile theme, tick + another respawn → X theme. US verified like JP.
+
+## 2026-12-22 — Weapon attributes: are they data? (research for attribute randomization)
+
+All from savestates `begin_stage_loadout_0` and `boss_fight_one_hit_left`, JP; reload = undo.
+Tables and decoding: memory_map.md §5c.
+
+| Write | Value | Result |
+|---|---|---|
+| `0x089AEFF0` (WE, Cherry Blast) | 16.0 (was 1.6) | One shot: energy 32 → 16.2 |
+| `0x089AF0DC` (shot type, arm #0) | 0x42 / 0x21 / 0x33 (was 0x23) | Arm button fires Necro Burst / Bumpity Boom / Lost Lamb; action back to idle; WE charged = Cherry Blast's |
+| same | 0x24 | Fired, but the screenshot was too late to show the shot |
+| `0x089AF0EB` (shoulder #0), `0x089AF0FA` (leg #0) | 0x2B, 0x3E | Vile fires and returns to idle; projectile **not** seen in the screenshots |
+| `0x089ADBC0` column 25, all 22 classes | 0x0009 | Hit on object 0x08A15460 (class 21): HP 30 → 21, shot used up (HP set to 30 first) |
+| same | 0x4005 | HP 30 → 25, shot survives (state 2) |
+| `0x08A3262C`, `0x08A3264C`, `0x08A3267A..7C` | HP 16, energy 32, weapon choice | Test set-up |
+
+Without the table write, Cherry Blast, Humerus Crush and Front Runner hit nothing in 9 s each (class 21 has 0
+there = no collision; boss X was never hit). So **no damage test on a real boss yet**.
+
+## 2026-12-22 — Weapon traits + weaknesses in randomizer.py: live tests, JP and US
+
+Run 48213 (`--traits --weaknesses --attr-seed 48213`), from `begin_stage_loadout_0` (JP) and
+`mhx_begin_stage_0` (US). Writes: energy block 216 bytes (JP `0x089AEFF0`, US `0x089AF660`), damage columns 25-69
+(JP `0x089ADBC0`, US `0x089AE230`), HP = 0 for the death test.
+
+| Check | JP | US |
+|---|---|---|
+| Tables equal the computed set after the start | yes | yes |
+| Savestate load brings the original back → rewritten | yes, after 0.5 s | yes |
+| Death + respawn keeps the set, no extra write | yes | yes (3 writes in total: start, savestate, restore) |
+| Both tables byte-exact original after the tool stops | yes | yes |
+
+- Flamethrower energy (JP, one press, lowest energy from 32): Wild Horse Kick 24.67, Light 31.80;
+  Dragon's Wrath 24.89, Wasted 15.89. Threshold and drain both follow the trait.
+- US damage on a highway enemy (Cherry Blast, HP set to 100): original 99; damage word set to 7: 93.
+- US tables found by content at exactly one place each, whole damage table identical to JP.
+- Not tested yet: a Maverick (damage, reaction stun-lock, piercing hit rate); needs `maverick_fight_start`.
+
+## 2026-12-22 — Weapon attributes on real Mavericks (JP)
+
+Savestates `maverick_fight_start` (Chill Penguin, class 7, object 0x08A117A0) and
+`maverick_fight_start_flame_mammoth` (class 8, object 0x08A15100), both made by the user. `tools/attr_probe.py` writes
+the damage word, sets the boss's HP to 120 and keeps Vile's HP and energy up.
+
+| Test | Result |
+|---|---|
+| Cherry Blast, word 1 → 5 | Drops of 1 → 5 on both bosses |
+| One shot, with and without 0x4000: Cherry Blast, Fatboy, Deadstar Hug on Mammoth | One hit each time, same total. No extra boss damage from piercing |
+| One Cherry Blast on a highway enemy (class 1), 0x0001 / 0x4001 | 1 damage both times within 1 s |
+| Constant Cherry Blast, 600 frames, 0x0002 vs 0x0302, Mammoth | 5 hits, 10 damage both times (hits 118-174 frames apart); reaction action 7 for about 106 frames once |
+| Same, Penguin | 3 hits, 6 damage both times. With 0x0302: action 9 for about 150 frames after each hit, free for about 30-40 frames in between |
+| Run code 1, Triple 7 (piercing) on Mammoth: 0x0001 → 0x4302 | Drops of 2, reaction 3 |
+| Run code 3, Bumpity Boom (heavy) on Penguin: 0x5004 → 0x5310 | Drop of 16, reaction 3 |
+
+- Bosses are invulnerable for a while after a hit, so fast weapons don't add up.
+- Penguin spends most of the time in his reaction under constant fire. The original game has the same reaction on him
+  for four flamethrowers (0x4306...); not measured with those.
+- A first try of the run-code test hit with the savestate's own weapons (the randomizer restores the loadout it
+  started with); discarded.
+
+**User playtest (2026-12-22, JP, Chill Penguin's stage):** `--attr-seed 99 --seed 355 --interval 15`. Ran smoothly.
+The user could not feel the differences between traits, probably because the energy costs aren't familiar and nothing
+on screen shows the trait. Trait numbers unchanged for now; judge them again with the overlay cards.
+
+## 2026-12-22 — Fire rate (JP, `begin_stage_loadout_0`)
+
+Shots counted with a log-only breakpoint on the spawner `0x0883C550` over 2 s; energy kept at 32. "Mash" = 15 presses/s.
+Writes: `0x089AF118`+weapon (delay), player+0x3D7 `0x08A326F7` (fire mode), `0x08A3267A..7C` (weapon).
+
+| Weapon | Original | Changed |
+|---|---|---|
+| Cherry Blast, mash | 8.0/s (delay 7) | delay 0: 27.5/s, delay 30: 2.0/s |
+| Cherry Blast, hold | 8.5/s (mode 0) | mode 4: one shot only |
+| Humerus Crush, hold | one shot only (mode 4) | mode 0: 6.0/s |
+| Golden Right, mash | 1.0/s (delay 60) | delay 5: 5.0/s |
+| Golden Right, hold | one shot only (mode 3) | mode 0: 1.0/s |
+| Distance Needler, mash | 3.0/s (delay 20) | delay 5: 9.9/s |
+| Front Runner / Bumpity Boom, mash | 1.5/s / 1.0/s | no delay table found (probably the firing animation) |
+
+- **Bug in the randomizer (Python and CT, all versions):** the fire mode is set only at stage start / respawn, so after a
+  roll the arm weapon keeps the mode of the weapon the stage was started with. A vulcan may not fire while held, a missile may.
+  Fix: write player+0x3D7 from `0x089AF109` with each arm change. Fixed in the Python version (see "Fire mode fix" below) and in the CT.
+- With normal energy, sustained fire is limited by the refill (13.3 WE/s): Cherry Blast's 8 shots/s already use 12.8.
+
+### Shoulder / leg: skipping the recovery animation (same day)
+
+Player bytes +0x25 (action) and +0x26 (step), one press, frames after the press:
+- Shoulder (action 0x19): 0 → 2 → 3 (frame 9, recovery) → 1 (frame 39) → idle (01/00) at frame 44. Trident Line (burst) uses
+  steps 4, 5 instead and ends at frame 58.
+- Leg (0x1A): 0 → 1 (wind-up) → 2 (frame 31, recovery) → 5 (frame 51) → idle at frame 64. Wild Horse Kick (flame): 3, 4, 5, ends at 83.
+
+Writes while mashing, energy kept at 32, only when the step is the recovery step (shoulder 3, leg 2):
+
+| Weapon | Original | Step → finish step (1 / 5) | Action, step → 01, 00 (idle) | same, 50 ms polling |
+|---|---|---|---|---|
+| Front Runner | 1.6/s | 2.0/s | 6.5/s | 6.0/s |
+| Fatboy | – | 1.6/s | 6.0/s | – |
+| Necro Burst | – | – | 5.5/s | – |
+| Bumpity Boom | 1.2/s | 1.6/s | 2.5/s | 2.0/s |
+| Sword Bouquet | – | – | 2.0/s | – |
+| Front Runner / Bumpity Boom while jumping | – | 2.0 / 2.4/s | 2.5 / 2.5/s | – |
+
+- No crash, HP and game state normal in all runs. The leg stays slower because the wind-up (about 27 frames) comes before the shot.
+- User's observation: the Ride Armor fires almost every weapon rapidly. It spawns shots without Vile's action, so the
+  limit is the animation, not the shot.
+- Not checked: writing "idle" in the air (does it end the hover?), on walls and ladders, burst weapons (Trident Line, Longshot Gizmo,
+  Metal Crescent, Two Headed Slash), flamethrowers (must not be cut: stuck-flame bug), and how it looks.
+
+### Animation speed and burst weapons (same day)
+
+Same method (2 s of mashing, energy kept at 32, writes polled every 50 ms unless noted).
+
+- Code: `0x0883AEA8` (burst step of a 5-shot weapon) reads player+0xDB; when it is not 0 it fires the next shot and adds 1 to +0x70, and after the
+  last shot it goes to step 1. So the gap between burst shots is one play of the firing animation.
+- +0xDB (u8) = 1 on the frame the animation ends. +0xDF (u8) = animation speed: 1 normal, 2 in Trident / Crescent bursts, 4 in Gizmo
+  bursts; the animation time at +0xE8 grows by this much each frame. The game sets it again for every new animation.
+- Writing +0x32C has no effect on the burst (it is the weapon energy, not an animation value).
+
+Burst, test 1: write +0xDB = 1 while the burst runs, idle (01 00 at +0x25) after the last shot.
+Shots per second, all bursts complete (total = presses x shots per press):
+
+| Weapon | Original | every poll | 50 ms polling |
+|---|---|---|---|
+| Trident Line | 3.0 | 15.0 | 10.5 |
+| Longshot Gizmo | 7.5 | 17.5 | 12.5 |
+| Metal Crescent | 3.0-4.5 | 15.0 | 10.5 |
+
+Test 2: only write +0xDF while the action is 0x19 / 0x1A (total shots in the run):
+
+| Weapon | Original | speed 4 | speed 8 | speed 4 + idle | speed 8 + idle |
+|---|---|---|---|---|---|
+| Trident Line | 6 | 12 | 15 | | |
+| Longshot Gizmo | 15 | 15 (is its own speed) | 20 | | |
+| Metal Crescent | 9 | 12 | 18 | | |
+| Two Headed Slash | 6 | 14 | 14 | | |
+| Front Runner | 3 | 7 | 9 | | |
+| Bumpity Boom (leg) | 2 | 5 | | 9 | 10 |
+| Leg #4 | 2 | 5 | | 8 | 11 |
+
+- Two Headed Slash with idle after its shots (no counter check): 6 → 20 shots.
+- The speed byte also shortens the leg wind-up, which skipping the recovery cannot. Without the idle write no step is skipped, the
+  animation just plays faster: the safer choice for a trait.
+- After every run Vile was back to idle (01 01). Not checked: in the air, walls, ladders, flamethrowers, how it looks, US version.
+
+### Fire mode fix (same day, JP and US)
+
+`Randomizer.sync_arm_mode()` writes player+0x3D7 (`0x08A326F7`, US `0x08A32D77`) from the arm weapon on every poll in play, only when it differs.
+The US mode table is at `0x089AF779`, same contents.
+
+Fire button held for 1.5 s, energy drops counted; identical on JP and US:
+
+| Stage started with -> now | Not fixed | Fixed |
+|---|---|---|
+| vulcan #0 -> missile #7 | 9 | 1 |
+| missile #7 -> vulcan #0 | 1 | 13 |
+| vulcan #0 -> rocket punch #12 | 2 | 1 |
+| rocket punch #12 -> vulcan #1 | 1 | 25 |
+
+Real randomizer, `--interval 1`, 18 rolls while firing: the mode was never wrong for longer than one poll (51 ms), Vile idle afterwards,
+JP and US. Respawn was not tested separately (the check runs on every poll, so it should be covered).
+
+### Fire rate of the traits, all weapons (same day)
+
+Real code (`fire_rate.py`, `attr_tables.py`, `Randomizer.sync_arm_mode`), 50 ms polls, from `begin_stage_loadout_0`; energy refilled after each shot.
+
+- Arm, button held: frames between shots = the delay value (Cherry Blast 7 / 5 / 4 / 3 / 2 → 9.0 / 12.4 / 15.4 / 20.4 / 30.6 shots/s). So "x2" is
+  x1.7 on Cherry Blast, x1.5 on Zip Zapper, x2 on the others; "x1.5" is x1.3-1.5, Zip Zapper x1.5, and x2 on punches #10, 11, 12, 14
+  (their delay is 2, only 1 is faster). Punches with delay 1 gain only when the button is held, not when tapped.
+- Shoulder and leg, frames per press (JP):
+
+| Slot | # | Original | x2 | x1.5 |
+|---|---|---|---|---|
+| shoulder | 0 | 42.2 | 22.2 | 29.8 |
+| shoulder | 1 | 60.1 | 32.0 | 42.7 |
+| shoulder | 2 | 42.1 | 21.2 | 24.9 |
+| shoulder | 3 | 42.0 | 19.9 | 28.0 |
+| shoulder | 4 | 48.1 | 27.4 | 37.4 |
+| shoulder | 5 | 42.3 | 22.7 | 26.2 |
+| shoulder | 6 | 42.3 | 22.2 | 27.2 |
+| shoulder | 7 | 42.2 | 21.9 | 28.6 |
+| shoulder | 8 | 42.4 | 23.2 | 26.2 |
+| shoulder | 9 | 42.1 | 20.9 | 26.4 |
+| shoulder | 10 | 60.4 | 31.5 | 40.0 |
+| shoulder | 11 | 41.8 | 21.4 | 27.0 |
+| shoulder | 12 | 42.4 | 23.9 | 25.8 |
+| shoulder | 13 | 42.0 | 22.0 | 26.8 |
+| shoulder | 14 | 42.0 | 20.2 | 26.9 |
+| leg | 0 | 64.0 | 30.3 | 41.6 |
+| leg | 1 | 63.6 | 33.0 | 44.6 |
+| leg | 2 | 67.0 | 29.5 | 43.1 |
+| leg | 3 | 66.6 | 29.5 | 43.0 |
+| leg | 4 | 63.1 | 30.8 | 43.0 |
+| leg | 5 | 63.1 | 29.5 | 42.7 |
+| leg | 6 | 63.7 | 30.3 | 41.7 |
+| leg | 7 | 66.1 | 31.5 | 45.1 |
+| leg | 8 | 62.1 | 29.7 | 42.4 |
+| leg | 9 | 64 | 30 | 42 |
+
+- US (`mhx_begin_stage_0`): arm #7, #3, shoulder #0, #1, #4, leg #0 the same within 2-3 frames.
+- Bursts: spawner counts are whole bursts for Trident Line, Longshot Gizmo and Metal Crescent, on the ground and in the air.
+- In the air (shoulder #0, 1, 4, 10, 13, leg #0, 5): same speed-up, Vile lands and goes idle.
+- Real randomizer, `--traits --weaknesses --attr-seed 99 --interval 2`, 20 s of moving, jumping and firing all slots, JP and US: tables
+  applied, restored byte-exact, Vile idle, no lost connection on US.
+- JP run: the overlay file was locked by the test script's read → the write failed and the randomizer reconnected (3 s). Fixed:
+  `write_stream` retries, then skips that write.
+- Not tested: walls, ladders, dash, respawn with a fast weapon, OBS.
+
+**User playtest of the fire rates (2026-12-22, JP, from the stage select):** run 50186, 15 s rolls, 22 rolls, two deaths (one respawn),
+pause, dialogue, one Quick Homesick; 17 Rapid and 13 Light weapons rolled. No errors in the log. User: "seems good".
+
+## 2026-12-22 — Weapon traits in the Cheat Engine table: real CE 7.7 (Lua 5.3), JP and US
+
+A scratch copy of the table with a small command timer was driven from Python; buttons and memory through the debugger.
+
+| Check | JP (`begin_stage_loadout_0`) | US (`mhx_begin_stage_0`) |
+|---|---|---|
+| Run 48213 written = Python's set | pass | pass |
+| Rewritten after a savestate load | 0.64 s | 0.60 s |
+| Three untick + tick: random sets, each = Python's | pass | pass |
+| Untick: damage table, energy, delays back byte for byte | pass | pass |
+| Hold fire: vulcans 13-25 shots in 1.5 s, missile / punch 1 | pass | pass |
+| 8 timer rolls: fire mode right | pass | pass |
+| Run code row (typed text faked) unticks itself, traits on | pass | pass |
+| Overlay stream `attr` = Python's info | not checked | pass |
+
+Frames per press, original / x2 / x1.5 (50 ms CE timer):
+
+| Weapon | JP | US | Python, JP |
+|---|---|---|---|
+| Front Runner | 42.3 / 23.0 / 26.4 | 42.3 / 23.3 / 26.5 | 42.2 / 22.2 / 29.8 |
+| Trident Line | 60.6 / 30.2 / 42.3 | | 60.1 / 32.0 / 42.7 |
+| Longshot Gizmo | 47.7 / 30.0 / 37.8 | | 48.1 / 27.4 / 37.4 |
+| Bumpity Boom | 63.1 / 30.0 / 42.1 | 66.1 / 30.0 / 42.0 | 64.0 / 30.3 / 41.6 |
+
+- The stream went to %TEMP% when the table was opened with a path with forward slashes: fixed (tested offline).
+- Checked by the user the same evening (real CE, hand-check list and overlays): "everything works". Opened with a backslash path, the table wrote the stream to `overlay/` in real CE.

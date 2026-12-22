@@ -22,11 +22,16 @@ JP_ADDR = dict(
     HUD_EN_LEN=0x08A31D82,   # u16 HUD energy bar length (drawing only)
     TANKS_PAUSE=0x08A32262,  # u8 x4 pause-menu working copy of the sub-tanks
     ACTION=0x08A32345,       # u8 Vile's action
+    ANIM_SPEED=0x08A323FF,   # u8 speed of Vile's current animation (fire_rate.py)
     HP=0x08A3262C,           # u32 player HP
     ENERGY=0x08A3264C,       # f32 weapon energy
     RT_LOADOUT=0x08A3267A,   # u8 x3 runtime copy (read live)
     HP_MAX=0x08A3267F,       # u8 16 + 2 per life-up
     ENERGY_MAX=0x08A32680,   # u8 weapon-energy max
+    ARM_MODE=0x08A326F7,     # u8 fire mode of the arm weapon; the game sets it only at stage start/respawn
+    WE_BLOCK=0x089AEFF0,     # weapon energy tables, 216 bytes (attributes.py; memory_map.md 5c)
+    ARM_DELAY=0x089AF118,    # u8 x15 frames between arm shots
+    DMG_TABLE=0x089ADBC0,    # u16 damage[22 target classes][73 ids]
     # Ride Armor vulcan (code; see randomizer.py ARMOR_*): data word + three patched instructions
     ARMOR_DATA=0x08942CC0,   # delay-slot nop of a dead `b self` stub; holds the shot type
     ARMOR_S1=0x08942CF8,     # li a0,6           -> lbu a1,-0x34(ra)
@@ -39,6 +44,7 @@ US_CODE_SHIFT_ARMOR = 0x714
 US_ADDR = {k: v + (US_CODE_SHIFT_ARMOR if k.startswith("ARMOR_") else US_DATA_SHIFT)
            for k, v in JP_ADDR.items()}
 US_ADDR["HP"] = 0x08A32CB4   # player +0x314 (JP: +0x30C)
+US_ADDR["WE_BLOCK"], US_ADDR["DMG_TABLE"], US_ADDR["ARM_DELAY"] = 0x089AF660, 0x089AE230, 0x089AF788   # JP + 0x670, found by content
 
 VERSIONS = {
     ("ULJM05043", "1.02"): SimpleNamespace(name="JP", **JP_ADDR),

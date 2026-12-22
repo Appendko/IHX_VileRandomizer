@@ -54,5 +54,14 @@ var weaponNames = {
   "腕部",
   "肩部",
   "脚部"
- ]
+ ],
+ "traits": {
+  "heavy": "ヘビー",
+  "light": "ライト",
+  "rapid": "連射",
+  "wasted": "ハズレ",
+  "giants": "巨人の",
+  "fairys": "妖精の",
+  "legendary": "伝説の"
+ }
 };

@@ -1,7 +1,7 @@
 --[[ IHX Vile Weapon Randomizer — Cheat Engine table script
 Game: Rockman X: Irregular Hunter X (ULJM05043 v1.02) or Mega Man Maverick Hunter X
 (ULUS10068 v1.01) in PPSSPP (64-bit, Windows); the version is detected from the running game.
-Port of tools/randomizer.py, tools/tank_refill.py and tools/hp_lock.py. Addresses: docs/memory_map.md.
+Port of tools/randomizer.py (+ attr_tables.py, fire_rate.py), tools/tank_refill.py and tools/hp_lock.py. Addresses: docs/memory_map.md.
 Source of the table's Lua script: ct/vile_randomizer.lua; build the .CT with tools/build_ct.py.
 ]]
 
@@ -35,6 +35,8 @@ local JP = {                 -- PSP addresses, JP version
   ENERGY_MAX   = 0x08A32680, -- u8
   HUD_EN_LEN   = 0x08A31D82, -- u16 HUD energy bar length (drawing only)
   ACTION       = 0x08A32345, -- u8 Vile's action; 0x1A = firing the leg weapon
+  ARM_MODE     = 0x08A326F7, -- u8 fire mode of the arm weapon (the game sets it at stage start / respawn only)
+  ANIM_SPEED   = 0x08A323FF, -- u8 speed of Vile's current animation
   PAD_HELD     = 0x08A31870, -- u32 buttons held (PSP bits: SELECT 0x1, L 0x100, R 0x200, ...)
   -- X stage music (docs/memory_map.md 5a): sound object 0x089F1C60
   STAGE        = 0x08A271CC, -- u8 stage number (0 Central Highway, 1-8 Mavericks)
@@ -67,6 +69,7 @@ local function use_version(v)
   A.HP = v.hp
   A.ARMOR = v.code
   A.BANK_BASE = BANK_BASE + v.bank
+  A.WE, A.DMG, A.DELAY = 0x089AEFF0 + v.bank, 0x089ADBC0 + v.bank, 0x089AF118 + v.bank   -- weapon tables
   version = v
 end
 use_version(VERSIONS["ULJM05043_1.02"])
@@ -104,6 +107,8 @@ local rec_tanks = al.getMemoryRecordByID(2)   -- sub-tank refill
 local rec_hp    = al.getMemoryRecordByID(3)   -- keep HP full
 local rec_give  = al.getMemoryRecordByID(4)   -- give the items that need Quick Homesick
 local rec_music = al.getMemoryRecordByID(5)   -- X stage music in Vile stages
+local rec_traits = al.getMemoryRecordByID(6)  -- weapon traits + boss weaknesses
+local rec_code  = al.getMemoryRecordByID(7)   -- asks for a run code
 
 ---------------------------------------------------------------- PPSSPP connection
 local hwnd, base, pid = nil, nil, nil   -- base = host address of PSP address 0
@@ -278,6 +283,79 @@ local function randomizer_step(st, dt)
   end
 end
 
+---------------------------------------------------------------- fire mode (tools/randomizer.py)
+local X = { set = nil, want = nil, next = 0, bad = false }   -- weapon traits, see below
+local MODE_HOLD = 0          -- 0 = fires while held (vulcans), 4 = missiles, 3 = rocket punches
+local ARM_MODE = { 0, 0, 0, 0, 0, 4, 4, 4, 4, 4, 3, 3, 3, 3, 3 }
+
+local function arm_mode_step(st)
+  if st ~= ST_PLAY then return end
+  local w = rd8(A.RT_LOADOUT)
+  if not w or w > 14 then return end
+  local want = ARM_MODE[w + 1]
+  if X.set and not X.bad and X.set.rate(w)[1] > 1 then want = MODE_HOLD end   -- nobody can tap that fast
+  if rd8(A.ARM_MODE) ~= want then wr(A.ARM_MODE, { want }) end
+end
+
+---------------------------------------------------------------- weapon traits (tools/attr_tables.py, fire_rate.py)
+local ATTR = dofile("ct/attributes.lua")   -- build_ct.py puts the file here
+local TRAITS_TEXT = "Weapon traits + boss weaknesses"
+local ROW, FIRST, LEN = 146, 50, 90        -- damage table: bytes per row; ids 25-69 inside a row
+
+local function rds(addr, n) local t = rd(addr, n); return t and string.char(table.unpack(t)) end
+local function wrs(addr, s) wr(addr, { s:byte(1, -1) }) end
+
+-- Write what differs from t. false (nothing written) = unknown values, nil = no memory.
+local function tables_put(t)
+  local we, delay, rows, equal = rds(A.WE, #t.we), rds(A.DELAY, #t.delay), {}, true
+  if not we or not delay then return nil end
+  for r = 1, 22 do
+    rows[r] = rds(A.DMG + (r - 1) * ROW + FIRST, LEN)
+    if not rows[r] then return nil end
+    equal = equal and rows[r] == t.rows[r]
+  end
+  if equal and we == t.we and delay == t.delay then return true end
+  if not ATTR.recognized(we, rows, delay) then return false end
+  if we ~= t.we then wrs(A.WE, t.we) end
+  if delay ~= t.delay then wrs(A.DELAY, t.delay) end
+  for r = 1, 22 do if rows[r] ~= t.rows[r] then wrs(A.DMG + (r - 1) * ROW + FIRST, t.rows[r]) end end
+  return true
+end
+
+local function traits_step(now)            -- once a second: a savestate brings old tables back
+  if now < X.next then return end
+  X.next = now + 1000
+  X.bad = tables_put(X.set) == false
+end
+
+-- Animation speed per action step (0x19 shoulder, 0x1A leg). Shoulder steps 5 / 7 = bursts, leg
+-- steps 2 / 5 = recovery. Measured for a write up to 50 ms after the step began.
+local SPEED = {
+  [0x19] = { [2] = { [5] = 6, [7] = 12, other = 3 }, [3] = { [5] = 3, [7] = 6, other = 2 } },
+  [0x1A] = { [2] = { [2] = 4, [5] = 4, other = 2 },  [3] = { [2] = 4, [5] = 4, other = 1 } },
+}   -- first key after the action = numerator of the rate: 2 = x2 (2/1), 3 = x1.5 (3/2)
+
+local function fire_rate_step(st)
+  if st ~= ST_PLAY or X.bad then return end
+  local a = rd(A.ACTION, 2)
+  local by_rate = a and SPEED[a[1]]
+  if not by_rate then return end
+  local slot = a[1] - 0x18                 -- 1 shoulder, 2 leg
+  local w = rd8(A.RT_LOADOUT + slot)
+  local steps = w and w < 15 and by_rate[X.set.rate(slot * 15 + w)[1]]
+  if not steps then return end             -- normal rate (also flamethrowers)
+  local want, speed = steps[a[2]] or steps.other, rd8(A.ANIM_SPEED)
+  if speed and speed > 0 and speed < want then wr(A.ANIM_SPEED, { want }) end
+end
+
+local function traits_text()
+  if not rec_traits.Active then return TRAITS_TEXT .. " (tick = new random set)" end
+  if X.bad then return TRAITS_TEXT .. ": OFF, unknown values in the game (reset it: Ctrl+B)" end
+  if not base then return TRAITS_TEXT .. ": waiting (" .. conn_msg .. ")" end
+  return string.format("%s: run %d (untick + tick = new set)", TRAITS_TEXT, X.set.code)
+end
+
+---------------------------------------------------------------- Ride Armor
 -- Ride Armor: make sure the patch is in and the data word holds `shot`. Leaves everything alone
 -- (and says so once) if a word is neither the original nor the patched one.
 local armor_warned = false
@@ -611,15 +689,28 @@ local function resolve_stream_file()
   if stream_file then return end
   local path = MainForm.SaveDialog1.Filename
   if path == "" then path = MainForm.OpenDialog1.Filename end
+  path = path:gsub("/", "\\")
   local dir = path:match("(.*\\)") or (os.getenv("TEMP") .. "\\")
   stream_file = dir .. "overlay\\vile_stream.js"
+end
+
+local function attr_json()
+  if not X.set or X.bad then return "" end
+  local o = {}
+  for i = 1, 3 do
+    local a = X.set.info((i - 1) * 15 + R.loadout[i])
+    local el = #a.elements > 0 and '"' .. table.concat(a.elements, '","') .. '"' or ""
+    o[i] = string.format('{"trait":"%s","power":%d,"elements":[%s],"we":%.2f,"rate":%.1f}',
+      a.trait, a.power, el, a.we, a.rate)
+  end
+  return '"attr":[' .. table.concat(o, ",") .. "],"
 end
 
 local function write_stream(active)
   resolve_stream_file()
   local s
   if active and R.loadout then
-    s = string.format('window.rmState={"active":true,"icon":[%d,%d,%d],"interval":%d,"remaining":%d,'
+    s = 'window.rmState={' .. attr_json() .. string.format('"active":true,"icon":[%d,%d,%d],"interval":%d,"remaining":%d,'
       .. '"maximum":%d,"running":%s,"state":"%s","homesick":%d,"homesickMax":%d};',
       R.loadout[1], R.loadout[2], R.loadout[3], interval_ms, math.max(0, math.floor(R.remaining)),
       interval_ms, R.running and "true" or "false", tracker.in_stage and "in stage" or "out of stage",
@@ -652,7 +743,7 @@ timer.Interval = 50
 local last_tick, stream_due = nil, 0
 
 local function any_active() return rec_main.Active or rec_tanks.Active or rec_hp.Active or rec_give.Active
-  or rec_music.Active end
+  or rec_music.Active or rec_traits.Active end
 local music_shown = nil
 
 local function tick()
@@ -671,11 +762,17 @@ local function tick()
         -- every tick, also outside stages: the earlier the patch is in, the better (see ARMOR)
         if ARMOR_VULCAN then armor_sync(R.loadout and ARM_SHOT[R.loadout[1] + 1] or TRIPLE_7) end
       end
+      if rec_traits.Active then traits_step(now); fire_rate_step(st) end
+      if rec_main.Active or rec_traits.Active then arm_mode_step(st) end
       if rec_tanks.Active then tanks_step() end
       if rec_hp.Active then hp_step(st) end
       if rec_give.Active then give_step() end
     end
     if rec_music.Active then music_step() end
+  end
+  if rec_traits.Active then
+    local t = traits_text()
+    if t ~= X.shown then rec_traits.Description, X.shown = t, t end
   end
   if rec_music.Active then
     local t = music_text()
@@ -720,6 +817,47 @@ rec_main.OnDeactivate = function(mr, before)
   return true
 end
 
+rec_traits.OnActivate = function(mr, before)
+  if before then return true end
+  math.randomseed(os.time() * 1000 + getTickCount() % 1000)
+  X.set = ATTR.new(X.want or math.random(1, ATTR.MAX_CODE))
+  X.want, X.next, X.bad, X.shown = nil, 0, false, nil
+  update_timer()
+  return true
+end
+
+rec_traits.OnDeactivate = function(mr, before)
+  if before then return true end
+  X.set, X.shown = nil, nil
+  local ok, err = pcall(function()
+    if connected() then tables_put(ATTR.vanilla); arm_mode_step(rd8(A.STATE)) end
+  end)
+  if not ok then print("Vile Randomizer: " .. tostring(err)) end
+  update_timer()
+  rec_traits.Description = traits_text()
+  return true
+end
+
+-- Tick = ask for a run code, switch the traits on with it, untick itself.
+rec_code.OnActivate = function(mr, before)
+  if before then return true end
+  local n = tonumber(inputQuery("Vile Randomizer", "Run code (1-" .. ATTR.MAX_CODE .. "):", "") or "")
+  if n and n % 1 == 0 and n >= 1 and n <= ATTR.MAX_CODE then
+    X.want = math.floor(n)
+    if rec_traits.Active then
+      local want = X.want
+      rec_traits.Active = false
+      X.want = want
+    end
+    rec_traits.Active = true
+  end
+  local t = createTimer(nil, false)       -- a record can't untick itself inside its own handler
+  t.Interval = 10
+  t.OnTimer = function(s) s.Enabled = false; rec_code.Active = false end
+  t.Enabled = true
+  return true
+end
+
 rec_music.OnActivate = function(mr, before)
   if before then return true end
   M.iso_tried, M.unsafe, M.swap, M.msg, music_shown = nil, nil, nil, "", nil   -- search the ISO again
@@ -752,4 +890,5 @@ attach_timer.OnTimer = function() pcall(connected) end
 
 rec_main.Description = OFF_TEXT
 rec_music.Description = music_text()
+rec_traits.Description = traits_text()
 getAutoAttachList().add("PPSSPPWindows64.exe")
