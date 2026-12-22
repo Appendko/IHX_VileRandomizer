@@ -203,17 +203,16 @@ Costs only matter for display, since the limit is ignored.
   pickups); its vulcan is Triple 7 at no energy cost. It's a possible special
   state for the lock loop.
 
-## Hypotheses to test in Phase 2 (UNVERIFIED)
+## Phase 0 hypotheses: what became of them (checked 2026-12-22)
 
-- Each slot stores a weapon index 0–14 in this order (or a global 0–44). The 4
-  savestates (`*_0` vs `*_1` loadouts) give the first diff to test this.
-- Owned weapons: likely a per-weapon flag/bitfield (45 bits), or derived from
-  boss-defeated flags plus the rules above (sub-category = 1st boss, extras = 2nd).
-- Weapon-energy max (8 + 3×bosses) is stored or derived: find it, since the
-  randomizer may need to respect the cost limit.
-- Icon colours follow the wiki order: inside every sub-category, position 0–4 is
-  always orange / green / purple / blue / light-blue. That suggests the order is
-  the game's own, not one the wiki invented (weak evidence; confirm in RAM).
+Written before the memory search as things to test. Details: memory_map.md, findings.md.
+
+| Hypothesis | Result |
+|---|---|
+| Each slot stores a weapon index 0–14 in this order (or a global 0–44) | **Confirmed: 0–14 per slot, in the wiki order above.** Save/menu copy `0x08A271B7..B9` (arm, shoulder, leg); live copy player+0x35A..0x35C (`0x08A3267A..7C`), filled from the save copy at stage start and at every respawn. Found by diffing the `*_0` / `*_1` savestates: loadout 0 = 0/0/0, loadout 1 = 6/12/14 (Popcorn Demon / Parasite Sword / Burning Drive), as the equip screen shows |
+| Owned weapons: a per-weapon bit field, or derived from boss-defeated flags | **Not searched, not needed**: the randomizer picks from all 15 weapons of a slot, owned or not, and every weapon works when written to the live copy (45-weapon sweep, findings 2026-12-19) |
+| The weapon-energy max (8 + 3 × bosses) is stored or derived | **Stored: `0x08A32680`** (u8, player+0x360), read at stage start / respawn as the refill cap (writing 12 → refills stop at 12). The tools keep it at 32. The cost limit is never checked, because the loadout is written directly |
+| The icon colours mean the wiki order is the game's own order | **Confirmed** by the same savestate diff (indexes match the wiki order) and by firing all 45 weapons |
 
 ## Icons (local only, not in git)
 
@@ -222,7 +221,7 @@ on 2026-12-19 to `ref/icons/<name>iconpspdot.webp` (lossless WebP, as served by
 static.wikia.nocookie.net). URLs are in `ref/wiki_icon_urls.txt`; a contact sheet
 is at `ref/icons_sheet.png`. Sizes: weapons 15×11 px, sub-category 32×21, slot and
 extras 19×15, so the overlay must scale them up with `image-rendering: pixelated`.
-Whether they're used on stream is the user's call (Phase 5).
+Whether they're used on stream was the user's call (Phase 5): the overlay uses the MMKB (English-wiki) icons, see overlay/CREDITS.md.
 
 English-wiki images (downloaded 2026-12-19, same CDN method, URLs in
 `ref/en_wiki_urls.txt`): `ref/en_icons/` holds 56 icons, the same sprites as

@@ -39,6 +39,9 @@ Format: action / expectation / result / conclusion.
   start. Assets appear to be loaded on demand or always resident. Still to check: all 45
   weapons, swaps later in a stage, death/respawn (does the runtime copy reset from the save
   copy?), stage transitions, Ride Armor.
+  *(Answered later: all 45 work (sweep below); respawn copies save → live (Phase 2: HP, energy,
+  state); swaps all through full playthroughs with the randomizer; leg weapon must not change
+  while firing (2026-12-20); Ride Armor fires the rolled arm weapon (2026-12-21).)*
 
 ## 2026-12-19 — 45-weapon sweep (runtime writes)
 
@@ -314,6 +317,7 @@ read-only.
 - Changed: entries 25 29 33 37 41 45 50 51 55, in each only sub-file id `0xFFFF0040` (RIFF WAVE,
   fmt 0x270 = ATRAC3plus), size 0xC6590 in all of them = the same Vile theme (same MD5;
   entry 18, presumably Vile's intro stage, has it too and is left alone).
+  *(Confirmed 2026-12-22: Vile Central Highway (stage 0) loads entry 18.)*
 - The X packs' `0xFFFF0040` are the X stage themes, sizes 0x73390–0xEDF90; most are bigger than
   0xC6590, so the hack re-encoded them to exactly 0xC6590 bytes. JP patch: same entries, same
   number of changed bytes in each, so the same re-encoded audio.
@@ -393,8 +397,8 @@ Source: the user's unpatched JP ISO, `rockx_pack.dat` entry 31, LINK sub-file `0
 | From `cc_musicfix_poc_eagle`: HP = 0 → respawn | buf still 0x08B00000, state 3, lives 2 → 1 |
 | Then 90 s more (track is 69 s): poll every 10 s + log SetData/Release | Always buf 0x08B00000, state 3, PCM peaks 9.8k–23k; **no** SetData/Release: the ATRAC loop handles it |
 
-Conclusion: the redirect works end to end on JP. Not yet checked by ear (user), and not yet
-checked: boss-room music change (slots 1–3 are the same files in X and Vile packs), pause menu,
+Conclusion: the redirect works end to end on JP. Not yet checked by ear (user; *done 2026-12-22,
+JP and US*), and not yet checked: boss-room music change (slots 1–3 are the same files in X and Vile packs), pause menu,
 stage clear. For a CT without breakpoints: the theme starts ~9 s after the table fill (jingle
 first), so polling slot 0 for the Vile theme size 0xC6590 and swapping before then is enough.
 
@@ -478,7 +482,8 @@ matches the running game and that is unpatched. `[Recent]` order is not "current
 all music cases pass (before/after fill, stage change clears the old copy, stage 0 / X mode
 alone, corruption → restore, foreign data refused, off/on, switch-off before and after the fill,
 US +0x680/+0x670, patched ISO skipped). Not yet run inside Cheat Engine itself
-(enumModules, pause/unpause, readBytes tables: user's CE test).
+(enumModules, pause/unpause, readBytes tables: user's CE test). *(Done 2026-12-22 on JP and US,
+see the entries at the end.)*
 
 ## 2026-12-22 — Music fix: copy moved to 0x08F00000; guard watches allocations
 
