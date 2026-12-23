@@ -1,5 +1,7 @@
 # IHX Vile Weapon Randomizer
 
+<img src="media/logo.webp" alt="Irregular Hunter V Randomizer logo by MuSyou" width="800">
+
 Randomizes Vile's arm / shoulder / leg weapons every 30 seconds of play in
 **Rockman X: Irregular Hunter X** (PSP, Japanese release **ULJM05043 v1.02**) and
 **Mega Man Maverick Hunter X** (US release **ULUS10068 v1.01**), running in **PPSSPP** on Windows. An OBS overlay shows the current weapons and the time to the next roll.
@@ -221,6 +223,7 @@ Code and docs: [zlib License](LICENSE). The images keep their own license:
   [Mega Man Knowledge Base](https://megaman.fandom.com/) (CC BY-SA). See
   [overlay/CREDITS.md](overlay/CREDITS.md) for every source file.
 - Gameplay pictures on the cards: our own screenshots of the game (footage © CAPCOM).
+- Logo ([media/logo.webp](media/logo.webp)): made by **MuSyou**. Thank you!
 - Weapon names, costs and unlock rules: ainamk's wiki and the Mega Man Knowledge Base.
 - The stage-music option was inspired by FrankyBuster's *Vile Music Fix* ISO patch for the US
   release (romhacking.net) and fsworld009's port of it to the Japanese release. Thanks to both!
