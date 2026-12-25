@@ -765,3 +765,92 @@ Frames per press, original / x2 / x1.5 (50 ms CE timer):
 
 - The stream went to %TEMP% when the table was opened with a path with forward slashes: fixed (tested offline).
 - Checked by the user the same evening (real CE, hand-check list and overlays): "everything works". Opened with a backslash path, the table wrote the stream to `overlay/` in real CE.
+
+### Cheat Engine 7.1 (2026-12-23, JP, `begin_stage_loadout_0`)
+
+7.1 unpacked from its signed installer (not installed), started without admin rights, the same self-driving table copy as for 7.7.
+
+| Check | Result |
+|---|---|
+| Table loads and attaches by itself | pass, after 7.1's own notices (newer version available, online sharing setup) |
+| Run 48213 written; rewritten after a savestate load | pass, 0.62 s |
+| Three random runs = Python's; untick restores the original bytes | pass |
+| Fire mode after each arm change, 8 timer rolls | pass |
+| Run code row (typed text faked), overlay stream | pass |
+| Fire rate x2 / x1.5: Front Runner, Bumpity Boom | x1.99 / x1.63, x2.17 / x1.58 |
+
+- Not tested on 7.1: US version, stage music, Ride Armor, sub-tank refill, L + R. 7.2-7.6 not tested.
+- 7.1 asks for admin rights at start; 7.7 doesn't.
+- The table now prints a warning below 7.1 and still runs.
+
+## 2026-12-24 — "X stage music never plays" (player report): two causes found, hidden test rig
+
+Report: Hard mode, many deaths, X's theme never heard. Tested without a visible window: PPSSPP copies (own
+memory stick and port, volume 0) + real Cheat Engine 7.7 + the real table on a hidden Windows desktop
+(own helper script, not in this repo). It never took the front window. Writes: music row, HP = 0 and lives,
+all in the copies, from savestates. "Plays" = the music player's buffer is 0x08F00000 and its state is 3.
+
+| Check (JP) | Result |
+|---|---|
+| Game not in PPSSPP's recent list on disk (first start, moved or renamed ISO) | **FAIL**: "no unpatched ULJM05043 .iso found", Vile theme |
+| When PPSSPP writes `[Recent]` to ppsspp.ini | Not within 25 s of play; only when PPSSPP closes |
+| ISO in the list, Chinese or Japanese file name | **FAIL**, same message. Lua `io.open` can't open the UTF-8 path; CE's `createFileStream` can. `utf8ToAnsi` works only for names in the system code page |
+| Hard save (slot 0003), all 8 Maverick stages: start + 2 deaths each | pass, 24 of 24 |
+| Airport stage, 400 s of random deaths, music row only | pass: 25 deaths, 9 game overs, 10 stage entries, no miss |
+| The same with the randomizer and traits rows on | pass: 18 deaths, 11 game overs, 12 stage entries, no miss |
+
+After a failed search the table doesn't search again until the row is unticked and ticked (`M.iso_tried`).
+
+**Fix (ct/vile_randomizer.lua, same day):** files that `io.open` can't open are read with `createFileStream` (the .iso and
+ppsspp.ini); ticking the row with the game running searches at once and, if nothing is found, opens a "choose your
+.iso" window; Documents kept in OneDrive (translated folder name) is searched for ppsspp.ini; the overlay file falls
+back to `utf8ToAnsi`. No search next to the table (user's decision).
+
+| Real CE 7.7, hidden, JP | Result |
+|---|---|
+| PPSSPP, table and game (`洛克人.iso`) in a folder really named `桌面`, game in the recent list | pass: X theme, no window opened, overlay file written |
+| Empty recent list: window opens; cancel | Vile theme, row says untick and tick to choose |
+| Tick again, choose `桌面/game/洛克人.iso`; tick a third time | pass: X theme; not asked again |
+| Choose the US .iso with the JP game | refused, row says so |
+| Choose `イレギュラーハンターX.iso` | pass: X theme. Reading one theme this way: 78 ms |
+
+Not tested live: Documents in OneDrive, CE 7.1 with the new code. US: tested 2026-12-25, below.
+
+## 2026-12-25 — Music fix on US with the new code; Vile mode unlock flag found (hidden test copies)
+
+**Music, US, real CE 7.7, committed table (63031f1):** all 8 Maverick stages, start + 2 deaths each: 24 of 24 pass
+(5 stages with the ISO from the recent list, 3 with `洛克人US.iso` picked in the "choose your .iso" window). Central Highway keeps
+Vile's own theme, as designed. `cc_mhx_musicfix_eagle` can't be used for this check: it has the X theme of an early
+experiment inside (0x08B00000).
+
+**Vile mode unlock.** Compared the title menu of the user's system save with a new one. JP `0x08A31D00`, US `0x08A32380`:
+
+| Check | Result |
+|---|---|
+| Write 1 (or 3) at the title menu | New Game opens PLAYER SELECT (X / VAVA); title art changes and MOVIE appears |
+| Write 2 | no PLAYER SELECT, so bit 0 is the unlock |
+| Other differing bytes (`0x08A31CFC`, `0x08A31D08`, `0x08A2AD56`, `0x08A31D2C`) | no effect |
+| Write 1, New Game, VAVA, Normal (JP and US) | Central Highway starts with Vile; no save file changed up to there |
+| Write 1, open and leave OPTION (JP) | the game autosaves the system data (`IHXSYS`) |
+| Restart, no write (JP) | byte is 1: **the unlock is now in the system save, permanently** |
+
+Not tested: whether clearing the byte after the Vile game has started keeps it out of the system save, and which
+moments besides OPTION autosave. The user decided that a
+permanent unlock is fine: table row 8 + tools/unlock_vile.py (below).
+
+## 2026-12-25 — Sub-tanks full in the final fight (tester report); fix + unlock row
+
+Report: used sub-tanks in the X/Zero fight, defeated Zero, and the tanks were full again. Likely cause: the refill row
+(and the give-items row) acted whenever the tracker said "not in a stage", which includes cutscenes (state 9). The offline test
+reproduces it: state 9 filled the tanks. **Not confirmed in the real fight** (no savestate there; the state between Zero and X is
+unknown, and so is whether the tester had the row on).
+
+Fix: both rows act only when state 12 or 0 has been held for 1 s (`at_select`). State 0 is needed: the stage select
+right after loading a save has it. The loadout timer still treats cutscenes as out of a stage.
+
+| Check (real CE 7.7, hidden) | Result |
+|---|---|
+| Playing 1.5 s; state byte held at 9 for 3 s (JP, US) | tanks stay `06 00 00 ff` |
+| Real stage select after loading a save (state 0, JP) | `20 20 20 ff` |
+| Real game over (JP): 8, then 12 | filled 1.1 s after 12 appears, not before |
+| Unlock row ticked before the title, new-player system save (JP, US) | byte 0 → 1; New Game offers Vile; Vile's game starts |

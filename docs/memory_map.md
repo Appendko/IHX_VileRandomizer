@@ -142,6 +142,12 @@ SELECT closes it: 6 → 3). The randomizer uses L + R together for Quick Homesic
 
 ---
 
+## 4b. System data (JP; US + 0x680)
+
+| Address | Type | Meaning | Verified |
+|---|---|---|---|
+| `0x08A31D00` | u8 | Unlock bits; **bit 0 = Vile mode selectable** in New Game (US `0x08A32380`). Read live at the title menu. The game autosaves it into the system save (`IHXSYS` / `MMMHXSYS`) | Written on JP and US with a new system save, Vile game started; findings 2026-12-25 |
+
 ## 5. Code addresses (MIPS, for breakpoints)
 
 | Address | What |

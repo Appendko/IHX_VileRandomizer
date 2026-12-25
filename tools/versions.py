@@ -19,6 +19,7 @@ JP_ADDR = dict(
     TANK_BITS=0x08A271B5,    # u8, one bit per sub-tank
     SAVE_LOADOUT=0x08A271B7, # u8 x3 arm/shoulder/leg, save copy (read at stage start/respawn)
     PAD_HELD=0x08A31870,     # u32 buttons held (PSP bits)
+    UNLOCKS=0x08A31D00,      # u8 system data: bit 0 = Vile mode can be chosen in New Game
     HUD_EN_LEN=0x08A31D82,   # u16 HUD energy bar length (drawing only)
     TANKS_PAUSE=0x08A32262,  # u8 x4 pause-menu working copy of the sub-tanks
     ACTION=0x08A32345,       # u8 Vile's action

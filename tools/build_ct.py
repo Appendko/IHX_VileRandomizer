@@ -131,6 +131,7 @@ def build() -> str:
                + toggle(7, "Play a run code (same set as a friend's)")
                + toggle(2, "Refill sub-tanks at stage select")
                + toggle(4, "Give items that need Quick Homesick (at stage select)")
+               + toggle(8, "Unlock Vile mode in New Game (the game saves this: it stays unlocked)")
                + toggle(3, "Keep HP full (testing)")
                + group)
     lua = lua_source()

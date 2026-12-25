@@ -63,6 +63,15 @@
 </AssemblerScript>
     </CheatEntry>
     <CheatEntry>
+      <ID>8</ID>
+      <Description>"Unlock Vile mode in New Game (the game saves this: it stays unlocked)"</Description>
+      <VariableType>Auto Assembler Script</VariableType>
+      <AssemblerScript>[ENABLE]
+// toggle only; the table's Lua script does the work
+[DISABLE]
+</AssemblerScript>
+    </CheatEntry>
+    <CheatEntry>
       <ID>3</ID>
       <Description>"Keep HP full (testing)"</Description>
       <VariableType>Auto Assembler Script</VariableType>
@@ -223,7 +232,7 @@ local ENERGY_MAX = 32   -- keep the weapon-energy max at least this high while p
 local ROLL_ON_STAGE_START = true
 local HOMESICK_S = 10   -- L+R during play: Quick Homesick on the shoulder for this many seconds (0 = off)
 local ARMOR_VULCAN = true -- the Ride Armor's vulcan fires the rolled arm weapon (false = always Triple 7)
-local MUSIC_ISO = ""      -- X stage music: path of the game's .iso ("" = find it in PPSSPP's recent files)
+local MUSIC_ISO = ""      -- X stage music: path of the game's .iso ("" = find it, or ask)
 
 ---------------------------------------------------------------- constants
 -- Supported versions (PPSSPP game ID). US data addresses = JP + 0x680, except player HP
@@ -245,6 +254,7 @@ local JP = {                 -- PSP addresses, JP version
   RT_LOADOUT   = 0x08A3267A, -- u8 x3, runtime copy (read live)
   HP_MAX       = 0x08A3267F, -- u8, 16 + 2 per life-up (0x08A3267E = byte copy of HP)
   ENERGY_MAX   = 0x08A32680, -- u8
+  UNLOCKS      = 0x08A31D00, -- u8 system data, bit 0 = Vile mode can be chosen in New Game
   HUD_EN_LEN   = 0x08A31D82, -- u16 HUD energy bar length (drawing only)
   ACTION       = 0x08A32345, -- u8 Vile's action; 0x1A = firing the leg weapon
   ARM_MODE     = 0x08A326F7, -- u8 fire mode of the arm weapon (the game sets it at stage start / respawn only)
@@ -288,7 +298,7 @@ use_version(VERSIONS["ULJM05043_1.02"])
 local PAD_COMBO = 0x0300     -- L + R: unassigned in the game's default key config
 local QUICK_HOMESICK = 11    -- shoulder #11
 local ACT_LEG_FIRING = 0x1A  -- a flamethrower stays here while its flame lasts
-local ST_READY, ST_PLAY, ST_12 = 2, 3, 12
+local ST_MENU, ST_READY, ST_PLAY, ST_12 = 0, 2, 3, 12
 local IN_STAGE_RAW = { [2]=true, [3]=true, [5]=true, [7]=true, [8]=true, [12]=true }
 local HELD_12_MS = 1000      -- state 12 held this long = stage select / equip screen (short = respawn)
 local TANK_FULL, NOT_OWNED = 0x20, 0xFF
@@ -321,6 +331,7 @@ local rec_give  = al.getMemoryRecordByID(4)   -- give the items that need Quick 
 local rec_music = al.getMemoryRecordByID(5)   -- X stage music in Vile stages
 local rec_traits = al.getMemoryRecordByID(6)  -- weapon traits + boss weaknesses
 local rec_code  = al.getMemoryRecordByID(7)   -- asks for a run code
+local rec_unlock = al.getMemoryRecordByID(8)  -- unlock Vile mode
 
 ---------------------------------------------------------------- PPSSPP connection
 local hwnd, base, pid = nil, nil, nil   -- base = host address of PSP address 0
@@ -399,6 +410,9 @@ local function tracker_update(raw, dt)
     tracker.in_stage = IN_STAGE_RAW[raw] == true
   end
 end
+-- Really at the stage select / equip screen. "Not in_stage" is not enough to give anything: a cutscene can
+-- play in the middle of a fight. After loading a save the stage select has state 0, later 12.
+local function at_select() return (tracker.raw == ST_12 or tracker.raw == ST_MENU) and tracker.held &gt;= HELD_12_MS end
 
 ---------------------------------------------------------------- randomizer (tools/randomizer.py)
 local interval_ms = INTERVAL_S * 1000
@@ -819,7 +833,7 @@ end
 
 ---------------------------------------------------------------- helpers
 local function tanks_step()
-  if tracker.in_stage then return end
+  if not at_select() then return end
   local t = rd(A.TANKS, 4)
   if not t then return end
   local full, changed = {}, false
@@ -831,10 +845,10 @@ local function tanks_step()
 end
 
 -- Spark Mandrill life-up and Boomerang Kuwanger sub-tank both need Quick Homesick (shoulder #11).
--- Given out of a stage only, each at most once. The game applies the life-up at the next stage start.
+-- Given at the stage select / equip screen only, each at most once. The game applies the life-up at the next stage start.
 local SPARK_LIFEUP, KUWANGER_TANK = 0x80, 0x08
 local function give_step()
-  if tracker.in_stage then return end
+  if not at_select() then return end
   local life = rd8(A.LIFEUPS)
   if life and life &amp; SPARK_LIFEUP == 0 then wr(A.LIFEUPS, { life | SPARK_LIFEUP }) end
   local bits, t = rd8(A.TANK_BITS), rd(A.TANKS, 4)
@@ -847,6 +861,13 @@ local function give_step()
       end
     end
   end
+end
+
+-- The game reads this bit live at the title menu and saves it with its system data, so the unlock stays.
+-- Checked on every tick: loading the system data at the start of the game overwrites it.
+local function unlock_step()
+  local v = rd8(A.UNLOCKS)
+  if v and v &amp; 1 == 0 then wr(A.UNLOCKS, { v | 1 }) end
 end
 
 local function hp_step(st)
@@ -881,14 +902,40 @@ local M = { iso = nil, iso_tried = nil, themes = {}, loaded = nil, swap = nil, u
 
 local function le32(s, i) return string.unpack("&lt;I4", s, i) end
 
+-- Paths are UTF-8 in Cheat Engine, but io.open wants the system code page: it can't open a file in
+-- a folder like "桌面". Cheat Engine's own file stream can.
+local function file_open(path)                    -- { read(pos, n), size(), close() } or nil
+  local f = io.open(path, "rb")
+  if f then
+    return { read = function(pos, n) f:seek("set", pos); return f:read(n) or "" end,
+             size = function() return f:seek("end") end,
+             close = function() f:close() end }
+  end
+  if not path:find("[\128-\255]") then return nil end
+  local ok, s = pcall(createFileStream, path, 0x40)      -- read only, others may use the file
+  if not ok or not s then return nil end
+  return { read = function(pos, n)
+             local o = {}
+             s.Position = pos
+             n = math.min(n, s.Size - pos)
+             while n &gt; 0 do
+               local b = s.read(math.min(n, CHUNK))
+               if not b or #b == 0 then break end
+               o[#o + 1], n = string.char(table.unpack(b)), n - #b
+             end
+             return table.concat(o)
+           end,
+           size = function() return s.Size end,
+           close = function() s.destroy() end }
+end
+
 -- ISO9660 + rockx_pack.loc/.dat (LINK archives); same layout as tools/iso_pack.py
 local function iso_open(path)
-  local f = io.open(path, "rb")
+  local f = file_open(path)
   if not f then return nil end
-  local iso = { f = f, path = path }
-  function iso.read(pos, n) f:seek("set", pos); return f:read(n) or "" end
+  local iso = { f = f, path = path, read = f.read }
   local pvd = iso.read(16 * SECTOR, SECTOR)
-  if pvd:sub(2, 6) ~= "CD001" then f:close(); return nil end
+  if pvd:sub(2, 6) ~= "CD001" then f.close(); return nil end
   local root = { le32(pvd, 157 + 2), le32(pvd, 157 + 10) }
   function iso.find(p)
     local lba, size = root[1], root[2]
@@ -914,7 +961,7 @@ local function iso_open(path)
   iso.id = umd and (umd:match("^([^|]+)") or ""):gsub("-", "")
   local loc = iso.file("PSP_GAME/USRDIR/rockx_pack.loc")
   iso.dat = iso.find("PSP_GAME/USRDIR/rockx_pack.dat")
-  if not (iso.id and loc and iso.dat) then f:close(); return nil end
+  if not (iso.id and loc and iso.dat) then f.close(); return nil end
   iso.entries = {}
   for i = 1, #loc - 7, 8 do iso.entries[#iso.entries + 1] = le32(loc, i) end
   function iso.theme(entry)            -- sub-file THEME_ID of pack entry `entry` (0-based)
@@ -936,31 +983,39 @@ local function iso_open(path)
   return iso
 end
 
--- Candidate .iso paths: the setting, then PPSSPP's recent files (ppsspp.ini next to a portable
--- PPSSPP, else in Documents). The first whose UMD id matches the running game wins.
+-- Candidate .iso paths: the setting, the file the player chose, PPSSPP's recent files (ppsspp.ini next
+-- to a portable PPSSPP, else in Documents; PPSSPP writes the list only when it closes, so a game opened
+-- for the first time is not in it). The first that is the running game, unpatched, wins.
 local function iso_candidates()
   local c = {}
   if MUSIC_ISO ~= "" then c[1] = MUSIC_ISO end
+  c[#c + 1] = M.chosen
   local inis = {}
   local ok, mods = pcall(enumModules)
   if ok and mods and mods[1] and mods[1].PathToFile then
     local dir = mods[1].PathToFile:match("(.*[\\/])") or ""
     inis[#inis + 1] = dir .. "memstick\\PSP\\SYSTEM\\ppsspp.ini"
   end
-  local home = os.getenv("USERPROFILE")
+  local function env(name) local v = os.getenv(name); return v and ansiToUtf8(v) end
+  local home, cloud = env("USERPROFILE"), env("OneDrive")
   if home then inis[#inis + 1] = home .. "\\Documents\\PPSSPP\\PSP\\SYSTEM\\ppsspp.ini" end
+  if cloud then                                    -- Documents kept in OneDrive: the folder name is translated
+    for _, d in ipairs({ "Documents", "文件", "文档", "ドキュメント" }) do
+      inis[#inis + 1] = cloud .. "\\" .. d .. "\\PPSSPP\\PSP\\SYSTEM\\ppsspp.ini"
+    end
+  end
   for _, ini in ipairs(inis) do
-    local f = io.open(ini, "r")
+    local f = file_open(ini)
     if f then
       local recent = false
-      for line in f:lines() do
+      for line in f.read(0, f.size()):gmatch("[^\r\n]+") do
         if line:match("^%[") then recent = line:match("^%[Recent%]") ~= nil
         elseif recent then
           local path = line:match("^FileName%d+%s*=%s*(.-)%s*$")
           if path and path:lower():match("%.iso$") then c[#c + 1] = path end
         end
       end
-      f:close()
+      f.close()
     end
   end
   return c
@@ -969,18 +1024,36 @@ end
 local function find_iso()
   if M.iso and M.iso.id == version.id then return M.iso end
   if M.iso_tried == version.id then return nil end   -- searched already for this game
-  if M.iso then M.iso.f:close() end
+  if M.iso then M.iso.f.close() end
   M.iso_tried, M.iso, M.themes, M.loaded, M.msg = version.id, nil, {}, nil, ""
+  local seen = {}
   for _, path in ipairs(iso_candidates()) do
-    local iso = iso_open(path)
+    local key = path:gsub("/", "\\"):lower()
+    local iso = not seen[key] and iso_open(path)
+    seen[key] = true
     if iso and iso.id == version.id then
       local vile = iso.theme(VILE_PACK)
       if vile and #vile == VILE_THEME_SIZE and vile == iso.theme(HIGHWAY_PACK) then M.iso = iso; return iso end
     end
-    if iso then iso.f:close() end
+    if iso then iso.f.close() end
   end
-  M.msg = "no unpatched " .. version.id .. " .iso found (set MUSIC_ISO in the table script)"
+  M.msg = "no unpatched " .. version.id .. " .iso found (untick and tick this to choose it)"
   return nil
+end
+
+-- Ticked with the game running: look for the .iso right away, and ask for it if it isn't found.
+local function ask_iso()
+  if not connected() or find_iso() then return end
+  local d = createOpenDialog(MainForm)
+  d.Title = "X stage music: choose your unpatched " .. version.id .. " .iso"
+  d.Filter = "PSP game (*.iso)|*.iso"
+  local path = d.execute() and d.FileName
+  d.destroy()
+  if not path or not rec_music.Active or not base then return end
+  M.chosen, M.iso_tried = path, nil
+  if not find_iso() then
+    M.msg = "the chosen file is not an unpatched " .. version.id .. " .iso (untick and tick this to choose again)"
+  end
 end
 
 local function theme(stage)
@@ -1155,7 +1228,7 @@ local function write_stream(active)
   else
     s = 'window.rmState={"active":false};'
   end
-  local f = io.open(stream_file, "w")
+  local f = io.open(stream_file, "w") or io.open(utf8ToAnsi(stream_file), "w")   -- 2nd: a folder like "桌面"
   if f then f:write(s); f:close() end
 end
 
@@ -1177,7 +1250,7 @@ timer.Interval = 50
 local last_tick, stream_due = nil, 0
 
 local function any_active() return rec_main.Active or rec_tanks.Active or rec_hp.Active or rec_give.Active
-  or rec_music.Active or rec_traits.Active end
+  or rec_music.Active or rec_traits.Active or rec_unlock.Active end
 local music_shown = nil
 
 local function tick()
@@ -1202,6 +1275,7 @@ local function tick()
       if rec_hp.Active then hp_step(st) end
       if rec_give.Active then give_step() end
     end
+    if rec_unlock.Active then unlock_step() end
     if rec_music.Active then music_step() end
   end
   if rec_traits.Active then
@@ -1296,6 +1370,14 @@ rec_music.OnActivate = function(mr, before)
   if before then return true end
   M.iso_tried, M.unsafe, M.swap, M.msg, music_shown = nil, nil, nil, "", nil   -- search the ISO again
   update_timer()
+  local t = createTimer(nil, false)       -- not inside the tick itself: a window may open
+  t.Interval = 10
+  t.OnTimer = function(s)
+    s.Enabled = false
+    local ok, err = pcall(function() if rec_music.Active then ask_iso() end end)
+    if not ok then print("Vile Randomizer: " .. tostring(err)) end
+  end
+  t.Enabled = true
   return true
 end
 
@@ -1312,7 +1394,7 @@ rec_music.OnDeactivate = function(mr, before)
   return true
 end
 
-for _, r in ipairs({ rec_tanks, rec_hp, rec_give }) do
+for _, r in ipairs({ rec_tanks, rec_hp, rec_give, rec_unlock }) do
   r.OnActivate = function(mr, before) if not before then update_timer() end return true end
   r.OnDeactivate = function(mr, before) if not before then update_timer() end return true end
 end
@@ -1326,5 +1408,12 @@ rec_main.Description = OFF_TEXT
 rec_music.Description = music_text()
 rec_traits.Description = traits_text()
 getAutoAttachList().add("PPSSPPWindows64.exe")
+
+-- Tested with Cheat Engine 7.1 and 7.7. Older: say so, but don't block. (7.05: getCEVersion() is a float.)
+local ce = getCEVersion and getCEVersion() or 0
+if ce &lt; 7.05 then
+  print(string.format("Vile Randomizer: this Cheat Engine (%.1f) is older than the versions tested (7.1 and 7.7). "
+    .. "If something doesn't work, please update it: https://www.cheatengine.org/", ce))
+end
 </LuaScript>
 </CheatTable>

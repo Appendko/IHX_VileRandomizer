@@ -22,7 +22,7 @@ end
 local answer                                    -- what the player types in the run code box
 function inputQuery() return answer end
 local records = { [1] = rec(1), [2] = rec(2), [3] = rec(3), [4] = rec(4), [5] = rec(5),
-                  [6] = rec(6), [7] = rec(7) }
+                  [6] = rec(6), [7] = rec(7), [8] = rec(8) }
 local timers = {}
 
 function getAddressList() return { getMemoryRecordByID = function(id) return records[id] end } end
@@ -54,6 +54,22 @@ function writeInteger(a, v) writeBytes(a, { v & 255, v >> 8 & 255, v >> 16 & 255
 function getTickCount() return now end
 MainForm = { SaveDialog1 = { Filename = "" }, OpenDialog1 = { Filename = tmpdir:gsub("\\", "/") .. "/fake/IHX.CT" } }
 function getAutoAttachList() return { add = function() end } end
+function ansiToUtf8(s) return s end
+function utf8ToAnsi(s) return s end
+local stream_files = {}                         -- UTF-8 path -> real path
+function createFileStream(path)                 -- like Cheat Engine's: opens what io.open can't
+  local f = assert(io.open(assert(stream_files[path], "no such file"), "rb"))
+  local size = f:seek("end")
+  return setmetatable({ destroy = function() f:close() end,
+      read = function(n) return { (f:read(n) or ""):byte(1, -1) } end },
+    { __index = function(_, k) if k == "Size" then return size end end,
+      __newindex = function(_, k, v) assert(k == "Position"); f:seek("set", v) end })
+end
+local dialog_answer, dialogs = nil, 0
+function createOpenDialog()
+  return { execute = function(s) dialogs = dialogs + 1; return dialog_answer ~= nil end, destroy = function() end,
+           FileName = dialog_answer }
+end
 local paused = 0
 function pause() paused = paused + 1 end
 function unpause() end
@@ -68,6 +84,18 @@ local function get(a, n) return readBytes(p(a), n) end
 local function hex(t) local s = {} for i, v in ipairs(t) do s[i] = string.format("%02x", v) end return table.concat(s, " ") end
 
 os.execute('mkdir "' .. tmpdir .. '\\fake\\overlay" 2>nul')
+-- Cheat Engine version warning: loads everywhere, warns only below 7.1
+local version_msgs, real_print = {}, print
+for _, v in ipairs({ 6.8, 7.0, 7.0999999, 7.7 }) do
+  local said = ""
+  print = function(s) said = said .. tostring(s) end
+  function getCEVersion() return v end
+  dofile("ct/vile_randomizer.lua")
+  version_msgs[#version_msgs + 1] = said
+end
+print = real_print
+timers, symbols = {}, {}
+for i = 1, 8 do records[i] = rec(i) end
 dofile("ct/vile_randomizer.lua")
 local main_timer = timers[1]
 
@@ -223,10 +251,21 @@ check(readInteger(p(0x08A3262C)) == 16, "HP lock stops at HP max 16 (new run)")
 writeInteger(p(0x08A3262C), 0); run(0.1)
 check(readInteger(p(0x08A3262C)) == 0, "HP lock leaves a death alone")
 
+-- cutscene inside a fight (9; tester report 2026-12-25: tanks full after Zero, before X): no refill
+set8(0x08A271D0, 3); writeBytes(p(0x08A271AC), { 6, 0, 0, 0xFF }); run(1)
+set8(0x08A271D0, 9); run(20); check(hex(get(0x08A271AC, 4)) == "06 00 00 ff", "cutscene: tanks untouched")
+set8(0x08A271D0, 12); run(3)
+check(hex(get(0x08A271AC, 4)) == "20 20 20 ff", "cutscene, then stage select: tanks filled")
+writeBytes(p(0x08A271AC), { 6, 0, 0, 0xFF }); set8(0x08A271D0, 0); run(0.5)
+check(hex(get(0x08A271AC, 4)) == "06 00 00 ff", "state 0 for a moment: tanks untouched")
+run(1); check(hex(get(0x08A271AC, 4)) == "20 20 20 ff", "stage select after loading a save (0): tanks filled")
+
 -- give items: nothing in a stage; at stage select: Spark life-up bit + Kuwanger sub-tank, once
 activate(records[4])
 set8(0x08A271D0, 3); writeBytes(p(0x08A271B4), { 0x02, 0x04 }); writeBytes(p(0x08A271AC), { 0x20, 0xFF, 0xFF, 0xFF }); run(1)
 check(hex(get(0x08A271B4, 2)) == "02 04" and hex(get(0x08A271AC, 4)) == "20 ff ff ff", "give items: nothing given in a stage")
+set8(0x08A271D0, 9); run(5)
+check(hex(get(0x08A271B4, 2)) == "02 04" and hex(get(0x08A271AC, 4)) == "20 ff ff ff", "give items: nothing given in a cutscene")
 set8(0x08A271D0, 12); run(3)
 check(hex(get(0x08A271B4, 2)) == "82 0c", "give items: Spark life-up + Kuwanger sub-tank bits " .. hex(get(0x08A271B4, 2)))
 check(hex(get(0x08A271AC, 4)) == "20 20 ff ff", "give items: next free sub-tank slot filled " .. hex(get(0x08A271AC, 4)))
@@ -455,6 +494,38 @@ check(readInteger(p(0x089F208C)) == 0xDD5B0, "music: swapped again (before the f
 records[5].Active = false
 o, pt, sz = slot0(0)
 check(o == 0x200 and pt == 0 and sz == 0xC6590, string.format("music: off before the fill: offset/size back (%X %08X %X)", o, pt, sz))
+-- finding the ISO when PPSSPP's recent list doesn't have it (PPSSPP writes it only on exit)
+local INI = fake_exe_dir .. "memstick\\PSP\\SYSTEM\\ppsspp.ini"
+local function recent(path)
+  local f = io.open(INI, "w"); f:write("[Recent]\n" .. (path and "FileName0 = " .. path .. "\n" or "")); f:close()
+end
+local function retick()                         -- untick, new stage, tick: true if X's theme goes in
+  records[5].Active = false; dialogs = 0
+  music_scene(0, 0, 1, 3, 0x09C80000); activate(records[5]); run(0.3)
+  return readInteger(p(0x089F208C)) == 0xDD5B0
+end
+local function new_session()                    -- the table opened again: nothing found or chosen yet
+  records[5].Active = false; timers, symbols = {}, {}
+  for i = 1, 8 do records[i] = rec(i) end
+  dofile("ct/vile_randomizer.lua"); main_timer = timers[1]
+end
+recent(nil); new_session()
+check(not retick() and dialogs == 1 and records[5].Description:find("no unpatched ULJM05043") ~= nil,
+  "music: not found, choice cancelled: " .. records[5].Description)
+run(5); check(dialogs == 1, "music: asked only once")
+dialog_answer = ROOT .. "/emu/rom/Maverick Hunter X.iso"
+check(not retick() and records[5].Description:find("the chosen file is not") ~= nil, "music: wrong file chosen: " .. records[5].Description)
+dialog_answer = JPISO
+check(retick() and dialogs == 1 and area_is(t31), "music: the right file chosen")
+dialog_answer = nil
+check(retick() and dialogs == 0, "music: the chosen file is remembered at the next tick")
+run(0.2)
+new_session()
+recent("D:/桌面/洛克人.iso"); stream_files["D:/桌面/洛克人.iso"] = JPISO
+check(retick() and dialogs == 0 and area_is(t31) and records[5].Description:find("洛克人") ~= nil,
+  "music: Chinese path from the recent list: " .. records[5].Description)
+records[5].Active = false
+recent(ROOT .. "/emu/rom/Maverick Hunter X.iso")
 -- US: objects + 0x680, base table + 0x670, the US ISO from the recent list
 id = "ULUS10068_1.01"; mem = {}
 local t31u = iso_theme(ROOT .. "/emu/rom/Maverick Hunter X.iso", 31)
@@ -467,12 +538,26 @@ check(area_is(t31u) and records[5].Description:find("Maverick Hunter X%.iso") ~=
 records[5].Active = false
 check(paused > 0, "music: pause/unpause around the table writes")
 
+-- unlock Vile mode: bit 0 of the game's unlock byte, other bits kept; again after a system-save load
+for _, v in ipairs({ { "ULJM05043_1.02", 0x08A31D00 }, { "ULUS10068_1.01", 0x08A32380 } }) do
+  id = v[1]; mem = {}; run(1.2)
+  set8(v[2], 2); run(0.3); check(get(v[2], 1)[1] == 2, v[1] .. ": unlock row off: byte untouched")
+  activate(records[8]); run(1.2); check(get(v[2], 1)[1] == 3, v[1] .. ": Vile mode unlocked, other bit kept")
+  set8(v[2], 0); run(0.3); check(get(v[2], 1)[1] == 1, v[1] .. ": unlocked again after the game loads its system data")
+  records[8].Active = false; set8(v[2], 0); run(0.3); check(get(v[2], 1)[1] == 0, v[1] .. ": unticked: no more writes")
+end
+id = "ULJM05000_1.00"; mem = {}; run(1.2); activate(records[8]); run(1.2)
+check(next(mem) == nil, "unlock: nothing written to an unknown game"); records[8].Active = false
+
 -- wrong game: no writes
 id = "ULJM05000_1.00"; local before = hex(get(0x08A3267A, 3))
 records[1].Active = false
 run(0.1)
 f = io.open(tmpdir .. "\\fake\\overlay\\vile_stream.js"); s = f:read("a"); f:close()
 check(s == 'window.rmState={"active":false};', "stream inactive after stop")
+
+check(version_msgs[1]:find("6.8", 1, true) and version_msgs[2]:find("7.0", 1, true), "Cheat Engine 6.8 and 7.0: warning")
+check(version_msgs[3] == "" and version_msgs[4] == "", "Cheat Engine 7.1 and 7.7: no warning")
 
 print(fails == 0 and "ALL PASS" or (fails .. " FAILED"))
 os.exit(fails == 0 and 0 or 1)

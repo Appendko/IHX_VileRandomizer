@@ -29,6 +29,13 @@ class StateTracker:
         self.held_ms = 0.0
         self.in_stage = False
 
+    @property
+    def at_select(self) -> bool:
+        """Really at the stage select / equip screen. `not in_stage` is also true in cutscenes,
+        which can play in the middle of a fight, so don't give anything on that alone.
+        After loading a save the stage select has state 0, later 12."""
+        return self.raw in (ST_MENU, ST_12) and self.held_ms >= HELD_12_MS
+
     def update(self, raw: int, dt_ms: float) -> None:
         if raw != self.raw:
             self.raw, self.held_ms = raw, 0.0

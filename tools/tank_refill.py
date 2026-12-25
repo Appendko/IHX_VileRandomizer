@@ -1,11 +1,11 @@
-"""Helper: refill every owned sub-tank whenever Vile is out of a stage (stage select / equip screen),
+"""Helper: refill every owned sub-tank whenever Vile is at the stage select / equip screen,
 i.e. after a game over or a finished stage.
 
 (Addresses quoted here are JP; the tool takes the running version's from tools/versions.py.)
 
 Sub-tanks: save copy 0x08A271AC..AF, u8 each; 0xFF = not obtained, 0x00..0x20 = fill (0x20 = full).
 The pause menu works on its own copy (0x08A32262..65) and writes it back to the save copy when it
-closes, so this tool only writes the save copy and only while out of a stage (never in a stage).
+closes, so this tool only writes the save copy and only at the stage select (never in a stage or a cutscene).
 Can run next to tools/randomizer.py.
 
 Usage:
@@ -45,7 +45,7 @@ def main(argv: list[str]) -> int:
                 dt = 0.0 if last_us is None else min(max(us - last_us, 0) / 1000, 200.0)
                 last_us = us
                 tracker.update(pp.read_u8(A.STATE), dt)
-                if not tracker.in_stage:
+                if tracker.at_select:
                     tanks = pp.read(A.TANKS, 4)
                     full = bytes(t if t == NOT_OWNED else TANK_FULL for t in tanks)
                     if full != tanks:

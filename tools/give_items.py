@@ -3,7 +3,7 @@ usually doesn't have when you reach them:
   - Spark Mandrill life-up      = 0x08A271B4 bit 7 (0x80)
   - Boomerang Kuwanger sub-tank = 0x08A271B5 bit 3 (0x08) + the next free sub-tank slot,
                                   filled (0x08A271AC..AF: 0xFF = not owned, 0x20 = full)
-Only while Vile is out of a stage (stage select / equip screen); each item at most once
+Only at the stage select / equip screen; each item at most once
 (an item whose bit is already set is left alone). The game applies the life-up (HP max + 2)
 at the next stage start. Can run next to tools/randomizer.py and tools/tank_refill.py.
 
@@ -66,7 +66,7 @@ def main(argv: list[str]) -> int:
                 dt = 0.0 if last_us is None else min(max(us - last_us, 0) / 1000, 200.0)
                 last_us = us
                 tracker.update(pp.read_u8(A.STATE), dt)
-                if not tracker.in_stage:
+                if tracker.at_select:
                     for item in give(pp, A):
                         print(f"[{time.strftime('%H:%M:%S')}] gave {item}")
                 time.sleep(0.1)

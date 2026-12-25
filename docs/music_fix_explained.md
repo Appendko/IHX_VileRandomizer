@@ -62,7 +62,7 @@ Worst case: you hear the normal Vile music, not noise.
 ## 6. What exists now
 
 - **CT:** a new checkbox, "X stage music in Vile stages (reads your .iso)". It finds your ISO
-  from PPSSPP's recent files (or from the `MUSIC_ISO` setting in the table script).
+  from PPSSPP's recent files (or from the `MUSIC_ISO` setting in the table script), or asks you to choose it.
 - **Python:** `python tools/music_fix.py` does the same thing. With `--guard` it also reports if
   the game ever touches that memory area (to the console and to `music_guard.log`).
 - Works on **JP and US**, for all 8 Maverick stages, plus Flame Mammoth's stage with frozen lava

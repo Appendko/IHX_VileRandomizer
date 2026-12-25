@@ -10,7 +10,7 @@ It is the Vile-mode follow-up to the
 [Mega Man 11 Weapon Randomizer](https://github.com/Appendko/RM11_WeaponRandomizer) and uses the
 same overlay protocol.
 
-Tested with PPSSPP v2.0.1 (64-bit) and Cheat Engine 7.7. The table and the tools detect which
+Tested with PPSSPP v2.0.1 (64-bit) and Cheat Engine 7.7 (recommended) and 7.1. The table and the tools detect which
 of the two versions is running. Other releases (e.g. European) use different addresses and are
 **not supported**: the table checks the game ID and refuses to write to anything else.
 
@@ -38,6 +38,7 @@ of the two versions is running. Other releases (e.g. European) use different add
   translated (its JIT), and the armor keeps firing Triple 7. Fix: with the table on, use PPSSPP's
   *Emulation → Reset* (Ctrl+B) and reload your save or savestate.
 - Optional: refill all owned sub-tanks at every stage select (after a game over or a stage clear).
+- Optional: unlock Vile mode in *New Game* without clearing X's story first.
 - Optional: give those two Quick Homesick items at stage select, once each, if you'd rather
   not fetch them.
 - Optional: **weapon traits + boss weaknesses**: every weapon gets a random trait and the 8 Mavericks get
@@ -60,7 +61,8 @@ of the two versions is running. Other releases (e.g. European) use different add
 
 1. Download the latest zip from the **Releases** page and unpack it. Keep
    `IHX_VileRandomizer.CT` and the `overlay/` folder together.
-2. Install [Cheat Engine](https://www.cheatengine.org/) and start PPSSPP **64-bit**
+2. Install [Cheat Engine](https://www.cheatengine.org/) (7.7 recommended; versions older than 7.1 are untested)
+   and start PPSSPP **64-bit**
    (`PPSSPPWindows64.exe`) with the game.
 3. Open `IHX_VileRandomizer.CT` in Cheat Engine and allow the table's Lua script when asked.
    It attaches to PPSSPP by itself.
@@ -72,10 +74,14 @@ of the two versions is running. Other releases (e.g. European) use different add
    - *Give items that need Quick Homesick (at stage select)*: optional; L + R lets you fetch
      them yourself.
    - *X stage music in Vile stages (reads your .iso)*: optional, experimental (not yet tested
-     through a whole playthrough; if anything goes wrong you hear the Vile theme). It finds your ISO through
-     PPSSPP's list of recent games when you enter a Vile stage; the entry then shows
-     `ON (<your iso>)`. If it can't find it, set `MUSIC_ISO` (below). Turned on mid-stage, it
+     through a whole playthrough; if anything goes wrong you hear the Vile theme). Tick it with the
+     game running: it finds your ISO through PPSSPP's list of recent games, or asks you to choose
+     it (PPSSPP saves that list only when it closes, so a game opened for the first time isn't in
+     it). The entry then shows `ON (<your iso>)`. It must be an `.iso`, not `.cso` or `.chd`. Turned on mid-stage, it
      takes effect at the next respawn or stage; turned off, the Vile theme comes back the same way.
+   - *Unlock Vile mode in New Game*: only needed if *New Game* doesn't offer Vile yet. Tick it at the title
+     screen, then choose *New Game*. The game saves the unlock with its system data, so it stays even after you
+     untick the row. It also unlocks the *Movie* menu and changes the title picture.
    - *Keep HP full (testing)*: for testing only, not for a real playthrough. Keeps HP at its max
      while playing.
    - The *Monitor* group shows the game values and lets you set a weapon by hand.
@@ -84,7 +90,7 @@ Settings are at the top of the table's Lua script (Table → Show Cheat Table Lu
 `INTERVAL_S = 30`, `ENERGY_MAX = 32` (0 = don't touch), `ROLL_ON_STAGE_START = true`,
 `HOMESICK_S = 10` (seconds of Quick Homesick per L + R; 0 = off), `ARMOR_VULCAN = true`
 (false = the Ride Armor keeps Triple 7), `MUSIC_ISO = ""` (path of your game's `.iso` for the
-music option; empty = find it in PPSSPP's recent games).
+music option; empty = find it in PPSSPP's recent games, or ask).
 The table finds PSP memory through PPSSPP's own window message, so no pointer scan is needed.
 
 ## Weapon traits + boss weaknesses
@@ -185,6 +191,7 @@ python tools/randomizer.py --traits --weaknesses  # weapon traits + boss weaknes
 python tools/randomizer.py --traits --weaknesses --attr-seed 48213  # the set of run code 48213
 python tools/tank_refill.py                 # refill owned sub-tanks at every stage select
 python tools/give_items.py                  # give the Spark Mandrill life-up + Kuwanger sub-tank at stage select
+python tools/unlock_vile.py                 # unlock Vile mode in New Game (run it at the title screen)
 python tools/music_fix.py                   # X stage music in Vile stages (ISO: the one PPSSPP has open)
 python tools/music_fix.py --iso "D:\path\game.iso"
 python tools/hp_lock.py                     # testing: keep HP at its max while playing
