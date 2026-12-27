@@ -6,9 +6,10 @@ local now = 1000                     -- fake getTickCount()
 local emu_running = 1                -- WM_GET_EMULATION_STATE answer
 local tmpdir = os.getenv("TEMP") or "."
 
+local opened_pid = 1234
 local function rec(id)
   local v = { Active = false }
-  return setmetatable({ ID = id, Description = "" }, {
+  return setmetatable({ ID = id, silent_off = function() v.Active = false end, Description = "" }, {
     __index = function(_, k) if k == "Active" then return v.Active end end,
     __newindex = function(t, k, x)
       if k ~= "Active" then rawset(t, k, x); return end
@@ -21,13 +22,14 @@ local function rec(id)
 end
 local answer                                    -- what the player types in the run code box
 function inputQuery() return answer end
-local records = { [1] = rec(1), [2] = rec(2), [3] = rec(3), [4] = rec(4), [5] = rec(5),
-                  [6] = rec(6), [7] = rec(7), [8] = rec(8) }
+local IDS = { 1, 2, 4, 5, 7, 8 }
+local records = {}
+for _, i in ipairs(IDS) do records[i] = rec(i) end
 local timers = {}
 
 function getAddressList() return { getMemoryRecordByID = function(id) return records[id] end } end
 function createTimer(owner, enabled) local t = { Enabled = enabled, Interval = 1000 }; timers[#timers + 1] = t; return t end
-function getOpenedProcessID() return 1234 end
+function getOpenedProcessID() return opened_pid end
 function findWindow(cls) return cls == "PPSSPPWnd" and 42 or 0 end
 function getWindowProcessID(h) return h == 42 and 1234 or 0 end
 local id = "ULJM05043_1.02"
@@ -102,7 +104,7 @@ for _, v in ipairs({ 6.8, 7.0, 7.0999999, 7.7 }) do
 end
 print = real_print
 timers, symbols = {}, {}
-for i = 1, 8 do records[i] = rec(i) end
+for _, i in ipairs(IDS) do records[i] = rec(i) end
 dofile("ct/vile_randomizer.lua")
 local main_timer = timers[1]
 
@@ -139,7 +141,32 @@ local function armor_ok(sh, arm)
 end
 armor_init(0)
 
-activate(records[1]); activate(records[2])
+check(records[2].Active and records[5].Active and records[8].Active, "table opened: music, refill and unlock are ticked")
+check(not records[1].Active and not records[4].Active and not records[7].Active, "table opened: main row, item gift and run code are not")
+do                                     -- Cheat Engine 7.1 clears all ticks, silently, when it attaches
+  local keep_r, keep_t, attach = records, timers, nil
+  records, timers, opened_pid = {}, {}, 0
+  for _, i in ipairs(IDS) do records[i] = rec(i) end
+  dofile("ct/vile_randomizer.lua")
+  for _, t in ipairs(timers) do if t.Enabled and t.Interval == 1000 then attach = t end end
+  local function drop() for _, i in ipairs(IDS) do records[i].silent_off() end end
+  local function on() local t = {} for _, i in ipairs(IDS) do if records[i].Active then t[#t + 1] = i end end return table.concat(t, " ") end
+  attach.OnTimer(attach); drop(); opened_pid = 1234; attach.OnTimer(attach)
+  check(on() == "2 5 8", "CE 7.1: default ticks back after attaching: " .. on())
+  records[2].Active = false; records[4].Active = true; records[1].Active = true; attach.OnTimer(attach)
+  check(on() == "1 4 5 8", "CE 7.1: the player's own choice is left alone: " .. on())
+  drop(); opened_pid = 1235; attach.OnTimer(attach)
+  check(on() == "1 4 5 8", "CE 7.1: the same ticks after attaching to a new PPSSPP: " .. on())
+  records[1].Active = false
+  records, timers, opened_pid = keep_r, keep_t, 1234
+  writeBytes(p(0x08A271AC), { 6, 0, 0, 0xFF })
+end
+music(true); set8(0x08A271D0, 9); run(2)
+check(get(0x08A31D00, 1)[1] == 0 and hex(get(0x08A271AC, 4)) == "06 00 00 ff" and get(0x089AEFF0, 1)[1] == 0,
+  "options ticked, main row off: nothing written")
+music(false); set8(0x08A271D0, 3)
+records[5].Active = false; records[8].Active = false       -- their own tests are further down
+activate(records[1])
 run(0.2)
 check(symbols.psp == BASE, "psp symbol registered at the PPSSPP base")
 local first = get(0x08A3267A, 3)
@@ -257,14 +284,6 @@ check(get(0x08A3267A, 3)[2] == 11, "fresh L+R after the menu: Quick Homesick")
 set8(0x08A271D0, 12); run(3)
 check(get(0x08A271B7, 3)[2] == lo[2], "left the stage: save copy has the rolled shoulder again")
 
--- HP lock
-activate(records[3]); set8(0x08A271D0, 3); writeInteger(p(0x08A3262C), 10); run(0.1)
-check(readInteger(p(0x08A3262C)) == 32, "HP lock refills HP")
-set8(0x08A3267F, 16); writeInteger(p(0x08A3262C), 5); run(0.1)
-check(readInteger(p(0x08A3262C)) == 16, "HP lock stops at HP max 16 (new run)")
-writeInteger(p(0x08A3262C), 0); run(0.1)
-check(readInteger(p(0x08A3262C)) == 0, "HP lock leaves a death alone")
-
 -- story cutscene (9): no refill
 set8(0x08A271D0, 3); writeBytes(p(0x08A271AC), { 6, 0, 0, 0xFF }); run(1)
 set8(0x08A271D0, 9); run(20); check(hex(get(0x08A271AC, 4)) == "06 00 00 ff", "cutscene: tanks untouched")
@@ -322,9 +341,12 @@ local function traits_test(name, data, bank)
   for a = DMG, DMG + 22 * 146 - 1 do set8(a, 0xEE) end        -- other columns must stay 0xEE
   load(ATTR.vanilla)
   answer = "48213"; activate(records[7]); run(0.2)
-  check(holds(ATTR.new(48213)), name .. ": run code 48213 written")
-  check(records[6].Active and not records[7].Active, name .. ": the run code row unticks itself")
-  check(records[6].Description:find("48213") ~= nil, name .. ": row shows the code")
+  check(holds(ATTR.vanilla) and not records[1].Active, name .. ": run code chosen while the main row is off: not written yet")
+  for _, t in ipairs(timers) do if t.Enabled and t.Interval == 10 then t.OnTimer(t) end end
+  check(not records[7].Active, name .. ": the run code row unticks itself")
+  check(records[7].Description:find("run 48213", 1, true) ~= nil, name .. ": row shows the code")
+  activate(records[1]); run(0.2)
+  check(holds(ATTR.new(48213)), name .. ": main row on: run code 48213 written")
   local clean = true
   for r = 0, 21 do
     for c = 0, 72 do if (c < 25 or c > 69) and get(DMG + r * 146 + c * 2, 1)[1] ~= 0xEE then clean = false end end
@@ -332,52 +354,62 @@ local function traits_test(name, data, bank)
   check(clean, name .. ": other columns untouched")
   load(ATTR.vanilla); run(1.2)
   check(holds(ATTR.new(48213)), name .. ": rewritten after a savestate load")
-  records[6].Active = false
-  check(holds(ATTR.vanilla), name .. ": untick restores the original tables")
-  activate(records[6]); run(0.2)
-  local code = tonumber(records[6].Description:match("run (%d+)"))
-  check(code and holds(ATTR.new(code)), name .. ": tick = random set " .. tostring(code))
-  records[6].Active = false
-  set8(WE, 0x77); activate(records[6]); run(0.2)
-  check(records[6].Description:find("OFF") ~= nil and get(WE, 1)[1] == 0x77, name .. ": unknown tables left alone")
-  records[6].Active = false; load(ATTR.vanilla)
+  records[1].Active = false
+  check(holds(ATTR.vanilla), name .. ": main row off restores the original tables")
+  activate(records[1]); run(0.2)
+  check(holds(ATTR.new(48213)), name .. ": off and on again keeps the same set")
+  answer = ""; activate(records[7]); run(0.2)
+  local code = tonumber(records[7].Description:match("run (%d+)"))
+  check(code and code ~= 48213 and holds(ATTR.new(code)), name .. ": empty box = new random set while running, " .. tostring(code))
+  for _, bad in ipairs({ "0", "abc", "1.5", false }) do
+    answer = bad or nil; activate(records[7]); run(0.2)
+    check(holds(ATTR.new(code)) and not records[7].Active, name .. ": set kept after " .. (bad or "Cancel"))
+  end
+  records[1].Active = false
+  set8(WE, 0x77); activate(records[1]); run(0.4)
+  check(records[1].Description:find("traits OFF") ~= nil and get(WE, 1)[1] == 0x77, name .. ": unknown tables left alone")
+  records[1].Active = false; load(ATTR.vanilla)
 
   -- fire rate: a faster shoulder weapon gets speed 3, a flamethrower never changes
-  answer = "48213"; activate(records[7]); run(0.2)
+  answer = "48213"; activate(records[7]); activate(records[1]); run(0.2)
   local s, fast = ATTR.new(48213), nil
   for w = 0, 14 do if s.rate(15 + w)[1] == 2 then fast = w; break end end
-  set8(0x08A271D0 + data, 3)
+  set8(0x08A271D0 + data, 3); run(0.2)                       -- the roll at the stage start comes before our loadout
+  -- keep the loadout we set: give the script's own copy the same values
+  local function keep(lo)
+    for k = 1, 60 do
+      local n, R = debug.getupvalue(records[1].OnActivate, k)
+      if n == "R" then R.loadout, R.remaining = { lo[1], lo[2], lo[3] }, 30000; return end
+    end
+    error("R not found")
+  end
   local function fire(act, step, speed, lo)
-    writeBytes(p(0x08A3267A + data), lo); writeBytes(p(0x08A271B7 + data), lo)
+    writeBytes(p(0x08A3267A + data), lo); writeBytes(p(0x08A271B7 + data), lo); keep(lo)
     writeBytes(p(0x08A32345 + data), { act, step }); set8(0x08A323FF + data, speed); run(0.05)
     return get(0x08A323FF + data, 1)[1]
   end
-  records[1].Active = false                                  -- keep the loadout we set
   check(fire(0x19, 3, 1, { 0, fast, 0 }) == 3, name .. ": faster shoulder animation")
   check(fire(0x1A, 3, 1, { 0, 0, 12 }) == 1, name .. ": flamethrower left alone")
   check(fire(0x07, 3, 1, { 0, fast, 0 }) == 1, name .. ": other actions left alone")
   writeBytes(p(0x08A32345 + data), { 1, 1 })
 
-  -- a faster arm weapon fires while held, also without the randomizer row; untick gives its mode back
+  -- a faster arm weapon fires while held, untick gives its mode back
   local quick
   for w = 5, 14 do if s.rate(w)[1] > 1 then quick = w; break end end
   if quick then
-    writeBytes(p(0x08A3267A + data), { quick, 0, 0 }); set8(0x08A326F7 + data, 4); run(0.1)
+    writeBytes(p(0x08A3267A + data), { quick, 0, 0 }); keep({ quick, 0, 0 }); set8(0x08A326F7 + data, 4); run(0.1)
     check(get(0x08A326F7 + data, 1)[1] == 0, name .. ": faster arm weapon #" .. quick .. " fires while held")
   end
   -- overlay stream
   local function stream() local f = io.open(tmpdir .. "\\fake\\overlay\\vile_stream.js"); local t = f:read("a"); f:close(); return t end
-  records[1].Active = true; run(0.5)
+  run(0.5)
   check(stream():find('"attr":%[{"trait":"%a+","power":%d+,"elements":%[') ~= nil, name .. ": stream has the traits")
-  records[6].Active = false; run(0.5)
-  check(stream():find("attr") == nil, name .. ": no traits in the stream after unticking")
   local arm = get(0x08A3267A + data, 1)[1]
-  check(get(0x08A326F7 + data, 1)[1] == ARM_MODE[arm + 1], name .. ": original fire mode back")
-  answer = "0"; activate(records[7]); run(0.2)
-  check(not records[6].Active and not records[7].Active, name .. ": invalid run code does nothing")
   records[1].Active = false
+  check(stream():find("attr") == nil, name .. ": no traits in the stream after unticking")
+  check(get(0x08A326F7 + data, 1)[1] == ARM_MODE[arm + 1], name .. ": original fire mode back")
 end
-records[1].Active, records[2].Active, records[3].Active, records[4].Active = false, false, false, false
+records[1].Active, records[4].Active = false, false
 traits_test("JP", 0, 0)
 
 -- US version (ULUS10068 v1.01): same PPSSPP process, another ISO; data = JP + 0x680, HP at 0x08A32CB4
@@ -387,12 +419,10 @@ mem = {}
 set8(0x08A271D0 + U, 3); writeBytes(p(0x08A3267A + U), { 0, 0, 0 }); writeBytes(p(0x08A271B7 + U), { 0, 0, 0 })
 set8(0x08A32680 + U, 8); writeInteger(p(0x08A32CB4), 10); set8(0x08A3267F + U, 32)
 armor_init(0x714)
-records[1].Active = false; records[2].Active = false; records[4].Active = false
-activate(records[1]); activate(records[3])
+activate(records[1])
 run(1.5)
 check(symbols.psp_d == BASE + U and symbols.psp_hp == BASE + 0x08A32CB4, "US: monitor symbols psp_d / psp_hp")
 check(get(0x08A32680 + U, 1)[1] == 32, "US: energy max raised at JP+0x680")
-check(readInteger(p(0x08A32CB4)) == 32, "US: HP lock writes HP at 0x08A32CB4")
 check(records[1].Description:find("%[US%]") ~= nil, "US: status shows [US]: " .. records[1].Description)
 local u0 = hex(get(0x08A3267A + U, 3))
 run(30.1)
@@ -402,7 +432,6 @@ check(armor_ok(0x714, get(0x08A3267A + U, 1)[1]), "US: armor patched at JP + 0x7
 check(readInteger(p(0x08942D00)) == 0, "US: nothing written at the JP armor address")
 records[1].Active = false
 check(readInteger(p(0x08942CC0 + 0x714)) == 0x34000027, "US: stop gives the armor Triple 7 back")
-records[1].Active, records[3].Active = false, false
 traits_test("US", 0x680, 0x670)
 activate(records[1]); run(0.1)
 
@@ -463,7 +492,6 @@ local function slot0(sh) return readInteger(p(0x089F1C60 + sh)), readInteger(p(0
 local function fill(sh, bank) writeInteger(p(0x089F1E8C + sh), (bank + readInteger(p(0x089F1C60 + sh))) & 0xFFFFFFFF) end
 
 id = "ULJM05043_1.02"; mem = {}
-for i = 1, 3 do records[i].Active = false end
 local JPISO = ROOT .. "/emu/rom/Irregular Hunter X.iso"
 local t31, t27 = iso_theme(JPISO, 31), iso_theme(JPISO, 27)
 check(#t31 == 0xDD5B0 and #t27 == 0x73390, "music: reference themes read")
@@ -533,13 +561,14 @@ local function retick()                         -- untick, new stage, tick: true
 end
 local function new_session()                    -- the table opened again: nothing found or chosen yet
   records[5].Active = false; timers, symbols = {}, {}
-  for i = 1, 8 do records[i] = rec(i) end
-  dofile("ct/vile_randomizer.lua"); main_timer = timers[1]
+  for _, i in ipairs(IDS) do records[i] = rec(i) end
+  dofile("ct/vile_randomizer.lua"); main_timer = timers[1]; records[5].Active = false; activate(records[1])
 end
 recent(nil); new_session()
 check(not retick() and dialogs == 1 and records[5].Description:find("no unpatched ULJM05043") ~= nil,
   "music: not found, choice cancelled: " .. records[5].Description)
 run(5); check(dialogs == 1, "music: asked only once")
+records[1].Active = false; activate(records[1]); run(1); check(dialogs == 1, "music: main row off and on: not asked again")
 dialog_answer = ROOT .. "/emu/rom/Maverick Hunter X.iso"
 check(not retick() and records[5].Description:find("the chosen file is not") ~= nil, "music: wrong file chosen: " .. records[5].Description)
 dialog_answer = JPISO
@@ -554,6 +583,12 @@ new_session()
 recent("D:/桌面/洛克人.iso"); stream_files["D:/桌面/洛克人.iso"] = JPISO
 check(retick() and dialogs == 0 and area_is(t31) and records[5].Description:find("洛克人") ~= nil,
   "music: Chinese path from the recent list: " .. records[5].Description)
+records[1].Active = false
+check(readInteger(p(0x089F208C)) == 0xC6590 and records[5].Active, "music: main row off gives the Vile theme back, the option stays ticked")
+run(1); music_scene(0, 0, 1, 3, 0x09C80000); run(1)
+check(readInteger(p(0x089F208C)) == 0xC6590, "music: nothing while the main row is off")
+activate(records[1]); run(0.3)
+check(readInteger(p(0x089F208C)) == 0xDD5B0, "music: main row on again: X theme goes in")
 records[5].Active = false
 recent(ROOT .. "/emu/rom/Maverick Hunter X.iso")
 -- US: objects + 0x680, base table + 0x670, the US ISO from the recent list
@@ -571,12 +606,12 @@ check(paused > 0, "music: pause/unpause around the table writes")
 -- unlock Vile mode: bit 0 of the game's unlock byte, other bits kept; again after a system-save load
 for _, v in ipairs({ { "ULJM05043_1.02", 0x08A31D00 }, { "ULUS10068_1.01", 0x08A32380 } }) do
   id = v[1]; mem = {}; run(1.2)
-  set8(v[2], 2); run(0.3); check(get(v[2], 1)[1] == 2, v[1] .. ": unlock row off: byte untouched")
+  records[8].Active = false; set8(v[2], 2); run(0.3); check(get(v[2], 1)[1] == 2, v[1] .. ": unlock row off: byte untouched")
   activate(records[8]); run(1.2); check(get(v[2], 1)[1] == 3, v[1] .. ": Vile mode unlocked, other bit kept")
   set8(v[2], 0); run(0.3); check(get(v[2], 1)[1] == 1, v[1] .. ": unlocked again after the game loads its system data")
   records[8].Active = false; set8(v[2], 0); run(0.3); check(get(v[2], 1)[1] == 0, v[1] .. ": unticked: no more writes")
 end
-id = "ULJM05000_1.00"; mem = {}; run(1.2); activate(records[8]); run(1.2)
+id = "ULJM05000_1.00"; mem = {}; run(1.2); mem = {}; activate(records[8]); run(1.2)
 check(next(mem) == nil, "unlock: nothing written to an unknown game"); records[8].Active = false
 
 -- wrong game: no writes

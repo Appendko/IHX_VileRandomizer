@@ -66,7 +66,7 @@ def entry(id_: int, desc: str, body: str, children: str = "", extra: str = "") -
     </CheatEntry>"""
 
 
-def toggle(id_: int, desc: str, hotkey: tuple[int, ...] | None = None) -> str:
+def toggle(id_: int, desc: str, hotkey: tuple[int, ...] | None = None, children: str = "") -> str:
     hk = ""
     if hotkey:
         keys = "".join(f"<Key>{k}</Key>" for k in hotkey)
@@ -80,7 +80,7 @@ def toggle(id_: int, desc: str, hotkey: tuple[int, ...] | None = None) -> str:
       </Hotkeys>"""
     body = f"""<VariableType>Auto Assembler Script</VariableType>
       <AssemblerScript>{escape(EMPTY_AA)}</AssemblerScript>"""
-    return entry(id_, desc, body, extra=hk)
+    return entry(id_, desc, body, children, hk)
 
 
 def value(id_: int, desc: str, psp_addr: int, vtype: str, dropdown: list[str] | None = None,
@@ -124,15 +124,13 @@ def build() -> str:
     group = entry(10, "Monitor (values from the game; needs PPSSPP attached)",
                   "<Options moHideChildren=\"0\"/>\n      <GroupHeader>1</GroupHeader>", monitor)
 
-    entries = (toggle(1, "-- press CTRL-A to start --", hotkey=(17, 65))
-               # display order; the Lua script finds records by ID, not by position
-               + toggle(5, "X stage music in Vile stages (reads your .iso)")
-               + toggle(6, "Weapon traits + boss weaknesses (tick = new random set)")
-               + toggle(7, "Play a run code (same set as a friend's)")
+    # display order; the Lua script finds records by ID, not by position, and ticks 5, 2 and 8 when the table opens
+    options = (toggle(5, "X stage music in Vile stages (reads your .iso)")
                + toggle(2, "Refill sub-tanks at stage select")
-               + toggle(4, "Give items that need Quick Homesick (at stage select)")
                + toggle(8, "Unlock Vile mode in New Game (the game saves this: it stays unlocked)")
-               + toggle(3, "Keep HP full (testing)")
+               + toggle(4, "Give items that need Quick Homesick (at stage select)"))
+    entries = (toggle(1, "-- press CTRL-A to start --", hotkey=(17, 65), children=options)
+               + toggle(7, "New set / enter a run code")
                + group)
     lua = lua_source()
     return f"""<?xml version="1.0" encoding="utf-8"?>

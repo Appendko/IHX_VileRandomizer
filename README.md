@@ -38,13 +38,13 @@ of the two versions is running. Other releases (e.g. European) use different add
   PPSSPP session: if the armor has already fired, PPSSPP keeps the vulcan it has already
   translated (its JIT), and the armor keeps firing Triple 7. Fix: with the table on, use PPSSPP's
   *Emulation → Reset* (Ctrl+B) and reload your save or savestate.
-- Optional: refill all owned sub-tanks at every stage select (after a game over or a stage clear).
-- Optional: unlock Vile mode in *New Game* without clearing X's story first.
-- Optional: give those two Quick Homesick items at stage select, once each, if you'd rather
-  not fetch them.
-- Optional: **weapon traits + boss weaknesses**: every weapon gets a random trait and the 8 Mavericks get
+- **Weapon traits + boss weaknesses**: every weapon gets a random trait and the 8 Mavericks get
   new weaknesses ([below](#weapon-traits--boss-weaknesses)).
-- Optional, **experimental: X's stage music in Vile's stages.** In Vile mode every Maverick stage plays the
+- Option (on by default): refill all owned sub-tanks at every stage select (after a game over or a stage clear).
+- Option (on by default): unlock Vile mode in *New Game* without clearing X's story first. **The game saves this.**
+- Option (off by default): give those two Quick Homesick items at stage select, once each, if you'd rather
+  not fetch them.
+- Option (on by default), **experimental: X's stage music in Vile's stages.** In Vile mode every Maverick stage plays the
   same Vile theme. With this option each stage plays its own X-mode theme instead, without
   patching your ISO: the table reads the theme from your own `.iso` file and points the game's
   music slot at that copy while the stage loads. Nothing from the game is included in this
@@ -67,24 +67,21 @@ of the two versions is running. Other releases (e.g. European) use different add
    (`PPSSPPWindows64.exe`) with the game.
 3. Open `IHX_VileRandomizer.CT` in Cheat Engine and allow the table's Lua script when asked.
    It attaches to PPSSPP by itself.
-4. Press **Ctrl+A** (or tick `-- press CTRL-A to start --`). The entry shows the countdown and
-   the current weapons.
-   - *Weapon traits + boss weaknesses*: optional; tick = a new random set (see below).
-   - *Play a run code (same set as a friend's)*: asks for a run code and starts that set.
-   - *Refill sub-tanks at stage select*: recommended.
-   - *Give items that need Quick Homesick (at stage select)*: optional; L + R lets you fetch
-     them yourself.
-   - *X stage music in Vile stages (reads your .iso)*: optional, experimental (not yet tested
-     through a whole playthrough; if anything goes wrong you hear the Vile theme). Tick it with the
-     game running: it finds your ISO through PPSSPP's list of recent games, or asks you to choose
-     it (PPSSPP saves that list only when it closes, so a game opened for the first time isn't in
-     it). The entry then shows `ON (<your iso>)`. It must be an `.iso`, not `.cso` or `.chd`. Turned on mid-stage, it
-     takes effect at the next respawn or stage; turned off, the Vile theme comes back the same way.
-   - *Unlock Vile mode in New Game*: only needed if *New Game* doesn't offer Vile yet. Tick it at the title
-     screen, then choose *New Game*. The game saves the unlock with its system data, so it stays even after you
-     untick the row. It also unlocks the *Movie* menu and changes the title picture.
-   - *Keep HP full (testing)*: for testing only, not for a real playthrough. Keeps HP at its max
-     while playing.
+4. Press **Ctrl+A** (or tick `-- press CTRL-A to start --`). This one row starts the loadout rolls, the weapon traits and
+   the boss weaknesses. It shows the countdown and the current weapons. Press Ctrl+A again to stop: the original values come back.
+   - The options under it only work while the main row is on. Tick or untick them at any time:
+     - *X stage music in Vile stages* (starts ticked), experimental: not yet tested through a whole playthrough; if
+       anything goes wrong you hear the Vile theme. Start the table with the game running: it finds your ISO through
+       PPSSPP's list of recent games, or asks you to choose it (PPSSPP saves that list only when it closes, so a game opened
+       for the first time isn't in it). If you cancel, everything else still works; untick and tick the option to be asked again.
+       The entry then shows `ON (<your iso>)`. It must be an `.iso`, not `.cso` or `.chd`. Turned on mid-stage, it takes effect
+       at the next respawn or stage; turned off, the Vile theme comes back the same way.
+     - *Refill sub-tanks at stage select* (starts ticked).
+     - *Unlock Vile mode in New Game* (starts ticked): if *New Game* doesn't offer Vile yet, press Ctrl+A at the title
+       screen, then choose *New Game*. The game saves the unlock with its system data, so it stays even without the table.
+       It also unlocks the *Movie* menu and changes the title picture. Untick it before you press Ctrl+A if you don't want that.
+     - *Give items that need Quick Homesick (at stage select)* (starts unticked): L + R lets you fetch them yourself.
+   - *New set / enter a run code*: asks for a run code. Leave it empty for a new random set of traits and weaknesses (see below).
    - The *Monitor* group shows the game values and lets you set a weapon by hand.
 
 Settings are at the top of the table's Lua script (Table → Show Cheat Table Lua Script):
@@ -96,7 +93,7 @@ The table finds PSP memory through PPSSPP's own window message, so no pointer sc
 
 ## Weapon traits + boss weaknesses
 
-Tick *Weapon traits + boss weaknesses* and each of the 45 weapons gets one trait:
+While the randomizer runs, each of the 45 weapons has one trait:
 
 | Trait | Chance | Damage | Energy per shot | Fire rate |
 |---|---|---|---|---|
@@ -112,17 +109,16 @@ Tick *Weapon traits + boss weaknesses* and each of the 45 weapons gets one trait
 The 8 Mavericks also get new weaknesses: as many weapons as in the original game, but other ones.
 The overlay shows the traits, and the element icons show the new weaknesses.
 
-- **Want a new set? Untick the box and tick it again.** The set stays the same through deaths, stages, savestates
-  and loadout rolls.
-- **Sharing a set:** the row shows the run code (e.g. *run 48213*). A friend ticks *Play a run code* and types it;
+- **Want a new set? Tick *New set / enter a run code* and leave the box empty.** The set stays the same through deaths, stages,
+  savestates, loadout rolls, and Ctrl+A off and on. Opening the table again also gives a new set.
+- **Sharing a set:** that row shows the run code (e.g. *run 48213*). A friend ticks it and types the code;
   the Japanese and US versions give the same set. Both need the same version of this table.
-- The option also works without the loadout randomizer.
 - Arm weapons that fire faster also fire while you hold the button.
 - Fire rates are approximate; the real factor differs a little per weapon.
 - The flamethrowers and Triple 7 never fire faster and can't be Rapid. On them, and on weapons that
   do 1 damage, Light only halves the energy cost.
 - A weapon doesn't get Heavy, Giant's or Wasted if one press would then cost more than the full 32 energy.
-- **Untick the box before you close Cheat Engine**: that puts the original values back. If you forget, they stay changed
+- **Press Ctrl+A to stop before you close Cheat Engine**: that puts the original values back. If you forget, they stay changed
   until you reset the game (Ctrl+B in PPSSPP) or close PPSSPP.
 
 ## Overlay (OBS)
@@ -131,7 +127,7 @@ Add a **Browser Source** → *Local file*:
 
 | File | Size | Shows |
 |---|---|---|
-| `overlay/overlay.html` | 1200 × 72 | Countdown bar with the 3 weapons; turns green and counts the 10 s down during L + R Quick Homesick. With weapon traits on, a label above each name shows the trait and a faster fire rate |
+| `overlay/overlay.html` | 1200 × 72 | Countdown bar with the 3 weapons; turns green and counts the 10 s down during L + R Quick Homesick. A label above each name shows the trait and a faster fire rate |
 | `overlay/cards.html` | 340 × 330 | Optional: on every roll, the three new weapons are dealt as cards (gameplay picture, icon, name, Power / WE blocks), one per second, each covering most of the last; the stack stays 2 s, then fades. L + R deals one Quick Homesick card, and the rolled shoulder card when it comes back |
 
 <img src="media/cards_deal_en.webp" alt="cards.html dealing a new loadout" width="340">

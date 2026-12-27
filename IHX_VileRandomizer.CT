@@ -16,28 +16,10 @@
           <ID>0</ID>
         </Hotkey>
       </Hotkeys>
-    </CheatEntry>
+      <CheatEntries>
     <CheatEntry>
       <ID>5</ID>
       <Description>"X stage music in Vile stages (reads your .iso)"</Description>
-      <VariableType>Auto Assembler Script</VariableType>
-      <AssemblerScript>[ENABLE]
-// toggle only; the table's Lua script does the work
-[DISABLE]
-</AssemblerScript>
-    </CheatEntry>
-    <CheatEntry>
-      <ID>6</ID>
-      <Description>"Weapon traits + boss weaknesses (tick = new random set)"</Description>
-      <VariableType>Auto Assembler Script</VariableType>
-      <AssemblerScript>[ENABLE]
-// toggle only; the table's Lua script does the work
-[DISABLE]
-</AssemblerScript>
-    </CheatEntry>
-    <CheatEntry>
-      <ID>7</ID>
-      <Description>"Play a run code (same set as a friend's)"</Description>
       <VariableType>Auto Assembler Script</VariableType>
       <AssemblerScript>[ENABLE]
 // toggle only; the table's Lua script does the work
@@ -54,15 +36,6 @@
 </AssemblerScript>
     </CheatEntry>
     <CheatEntry>
-      <ID>4</ID>
-      <Description>"Give items that need Quick Homesick (at stage select)"</Description>
-      <VariableType>Auto Assembler Script</VariableType>
-      <AssemblerScript>[ENABLE]
-// toggle only; the table's Lua script does the work
-[DISABLE]
-</AssemblerScript>
-    </CheatEntry>
-    <CheatEntry>
       <ID>8</ID>
       <Description>"Unlock Vile mode in New Game (the game saves this: it stays unlocked)"</Description>
       <VariableType>Auto Assembler Script</VariableType>
@@ -72,8 +45,19 @@
 </AssemblerScript>
     </CheatEntry>
     <CheatEntry>
-      <ID>3</ID>
-      <Description>"Keep HP full (testing)"</Description>
+      <ID>4</ID>
+      <Description>"Give items that need Quick Homesick (at stage select)"</Description>
+      <VariableType>Auto Assembler Script</VariableType>
+      <AssemblerScript>[ENABLE]
+// toggle only; the table's Lua script does the work
+[DISABLE]
+</AssemblerScript>
+    </CheatEntry>
+      </CheatEntries>
+    </CheatEntry>
+    <CheatEntry>
+      <ID>7</ID>
+      <Description>"New set / enter a run code"</Description>
       <VariableType>Auto Assembler Script</VariableType>
       <AssemblerScript>[ENABLE]
 // toggle only; the table's Lua script does the work
@@ -222,7 +206,7 @@
   <LuaScript>--[[ IHX Vile Weapon Randomizer — Cheat Engine table script
 Game: Rockman X: Irregular Hunter X (ULJM05043 v1.02) or Mega Man Maverick Hunter X
 (ULUS10068 v1.01) in PPSSPP (64-bit, Windows); the version is detected from the running game.
-Port of tools/randomizer.py (+ attr_tables.py, fire_rate.py), tools/tank_refill.py and tools/hp_lock.py. Addresses: docs/memory_map.md.
+Port of tools/randomizer.py (+ attr_tables.py, fire_rate.py), tools/tank_refill.py, give_items.py, unlock_vile.py and music_fix.py. Addresses: docs/memory_map.md.
 Source of the table's Lua script: ct/vile_randomizer.lua; build the .CT with tools/build_ct.py.
 ]]
 
@@ -327,14 +311,13 @@ local OFF_TEXT = "-- press CTRL-A to start --"
 
 ---------------------------------------------------------------- memory records
 local al = getAddressList()
-local rec_main  = al.getMemoryRecordByID(1)   -- randomizer (Ctrl+A)
+local rec_main  = al.getMemoryRecordByID(1)   -- randomizer + weapon traits + boss weaknesses (Ctrl+A)
+-- Options under the main row: they only act while the main row is ticked.
 local rec_tanks = al.getMemoryRecordByID(2)   -- sub-tank refill
-local rec_hp    = al.getMemoryRecordByID(3)   -- keep HP full
 local rec_give  = al.getMemoryRecordByID(4)   -- give the items that need Quick Homesick
 local rec_music = al.getMemoryRecordByID(5)   -- X stage music in Vile stages
-local rec_traits = al.getMemoryRecordByID(6)  -- weapon traits + boss weaknesses
-local rec_code  = al.getMemoryRecordByID(7)   -- asks for a run code
 local rec_unlock = al.getMemoryRecordByID(8)  -- unlock Vile mode
+local rec_code  = al.getMemoryRecordByID(7)   -- its own row: new random set, or a run code
 
 ---------------------------------------------------------------- PPSSPP connection
 local hwnd, base, pid = nil, nil, nil   -- base = host address of PSP address 0
@@ -517,7 +500,7 @@ local function randomizer_step(st, dt)
 end
 
 ---------------------------------------------------------------- fire mode (tools/randomizer.py)
-local X = { set = nil, want = nil, next = 0, bad = false }   -- weapon traits, see below
+local X = { set = nil, on = false, next = 0, bad = false }   -- weapon traits, see below; on = main row ticked
 local MODE_HOLD = 0          -- 0 = fires while held (vulcans), 4 = missiles, 3 = rocket punches
 local ARM_MODE = { 0, 0, 0, 0, 0, 4, 4, 4, 4, 4, 3, 3, 3, 3, 3 }
 
@@ -526,7 +509,7 @@ local function arm_mode_step(st)
   local w = rd8(A.RT_LOADOUT)
   if not w or w &gt; 14 then return end
   local want = ARM_MODE[w + 1]
-  if X.set and not X.bad and X.set.rate(w)[1] &gt; 1 then want = MODE_HOLD end   -- nobody can tap that fast
+  if X.on and not X.bad and X.set.rate(w)[1] &gt; 1 then want = MODE_HOLD end   -- nobody can tap that fast
   if rd8(A.ARM_MODE) ~= want then wr(A.ARM_MODE, { want }) end
 end
 
@@ -754,7 +737,6 @@ end
 
 return T
 end)()   -- build_ct.py puts the file here
-local TRAITS_TEXT = "Weapon traits + boss weaknesses"
 local ROW, FIRST, LEN = 146, 50, 90        -- damage table: bytes per row; ids 25-69 inside a row
 
 local function rds(addr, n) local t = rd(addr, n); return t and string.char(table.unpack(t)) end
@@ -803,11 +785,17 @@ local function fire_rate_step(st)
   if speed and speed &gt; 0 and speed &lt; want then wr(A.ANIM_SPEED, { want }) end
 end
 
-local function traits_text()
-  if not rec_traits.Active then return TRAITS_TEXT .. " (tick = new random set)" end
-  if X.bad then return TRAITS_TEXT .. ": OFF, unknown values in the game (reset it: Ctrl+B)" end
-  if not base then return TRAITS_TEXT .. ": waiting (" .. conn_msg .. ")" end
-  return string.format("%s: run %d (untick + tick = new set)", TRAITS_TEXT, X.set.code)
+-- The set lasts until the player asks for another one: switching the main row off and on keeps it.
+local function new_set(code)               -- nil = a random one
+  if not code then
+    math.randomseed(os.time() * 1000 + getTickCount() % 1000)
+    code = math.random(1, ATTR.MAX_CODE)
+  end
+  X.set, X.next, X.bad = ATTR.new(code), 0, false
+end
+
+local function code_text(note)
+  return string.format("New set / enter a run code (now: run %d%s)", X.set.code, note or "")
 end
 
 ---------------------------------------------------------------- Ride Armor
@@ -875,12 +863,6 @@ end
 local function unlock_step()
   local v = rd8(A.UNLOCKS)
   if v and v &amp; 1 == 0 then wr(A.UNLOCKS, { v | 1 }) end
-end
-
-local function hp_step(st)
-  if st ~= ST_PLAY then return end
-  local hp, hp_max = readInteger(base + A.HP), rd8(A.HP_MAX)   -- never above the HP max
-  if hp and hp_max and hp_max &lt;= 32 and hp &gt; 0 and hp &lt; hp_max then writeInteger(base + A.HP, hp_max) end
 end
 
 ---------------------------------------------------------------- X stage music (tools/music_fix.py)
@@ -1054,13 +1036,14 @@ end
 
 -- Ticked with the game running: look for the .iso right away, and ask for it if it isn't found.
 local function ask_iso()
-  if not connected() or find_iso() then return end
+  if not connected() or find_iso() or M.asked then return end
+  M.asked = true                           -- once; ticking the music row again asks again
   local d = createOpenDialog(MainForm)
   d.Title = "X stage music: choose your unpatched " .. version.id .. " .iso"
   d.Filter = "PSP game (*.iso)|*.iso"
   local path = d.execute() and d.FileName
   d.destroy()
-  if not path or not rec_music.Active or not base then return end
+  if not path or not (rec_main.Active and rec_music.Active) or not base then return end
   M.chosen, M.iso_tried = path, nil
   if not find_iso() then
     M.msg = "the chosen file is not an unpatched " .. version.id .. " .iso (untick and tick this to choose again)"
@@ -1194,7 +1177,7 @@ end
 
 local function music_text()
   local s = "X stage music in Vile stages"
-  if not rec_music.Active then return s .. " (reads your .iso)" end
+  if not (X.on and rec_music.Active) then return s .. " (reads your .iso)" end
   if M.unsafe then return s .. ": OFF for this session (" .. M.unsafe .. ")" end
   if not base then return s .. ": waiting (" .. conn_msg .. ")" end
   if not M.iso then return s .. ": " .. (M.msg ~= "" and M.msg or "waiting for a Vile stage") end
@@ -1213,7 +1196,7 @@ local function resolve_stream_file()
 end
 
 local function attr_json()
-  if not X.set or X.bad then return "" end
+  if X.bad then return "" end
   local o = {}
   for i = 1, 3 do
     local a = X.set.info((i - 1) * 15 + R.loadout[i])
@@ -1245,14 +1228,15 @@ end
 
 local function status_text()
   if not base then return "Vile Randomizer: waiting (" .. conn_msg .. ")" end
-  if not R.loadout then return "Vile Randomizer: ON [" .. version.name .. "] (waiting for a stage)" end
+  local bad = X.bad and "  (traits OFF: unknown values in the game, reset it: Ctrl+B)" or ""
+  if not R.loadout then return "Vile Randomizer: ON [" .. version.name .. "] (waiting for a stage)" .. bad end
   local names = {}
   for i = 1, 3 do names[i] = WEAPONS[i][R.loadout[i] + 1] or "?" end
   local hs = R.homesick &gt; 0
-  return string.format("Vile Randomizer: ON [%s] %2ds%s%s  %s / %s / %s", version.name,
+  return string.format("Vile Randomizer: ON [%s] %2ds%s%s  %s / %s / %s%s", version.name,
     math.ceil(math.max(0, hs and R.homesick or R.remaining) / 1000),
     hs and " Quick Homesick" or "", R.running and "" or " (paused)",
-    names[1], names[2], names[3])
+    names[1], names[2], names[3], bad)
 end
 
 ---------------------------------------------------------------- main loop
@@ -1260,11 +1244,10 @@ local timer = createTimer(nil, false)
 timer.Interval = 50
 local last_tick, stream_due = nil, 0
 
-local function any_active() return rec_main.Active or rec_tanks.Active or rec_hp.Active or rec_give.Active
-  or rec_music.Active or rec_traits.Active or rec_unlock.Active end
 local music_shown = nil
 
 local function tick()
+  if not rec_main.Active then return end    -- cleared by Cheat Engine 7.1, see tick_wanted
   local now = getTickCount()
   local dt = last_tick and math.min(math.max(now - last_tick, 0), 200) or 0
   last_tick = now
@@ -1275,30 +1258,24 @@ local function tick()
     local st = rd8(A.STATE)
     if st then
       tracker_update(st, dt)
-      if rec_main.Active then
-        randomizer_step(st, dt)
-        -- every tick, also outside stages: the earlier the patch is in, the better (see ARMOR)
-        if ARMOR_VULCAN then armor_sync(R.loadout and ARM_SHOT[R.loadout[1] + 1] or TRIPLE_7) end
-      end
-      if rec_traits.Active then traits_step(now); fire_rate_step(st) end
-      if rec_main.Active or rec_traits.Active then arm_mode_step(st) end
+      randomizer_step(st, dt)
+      -- every tick, also outside stages: the earlier the patch is in, the better (see ARMOR)
+      if ARMOR_VULCAN then armor_sync(R.loadout and ARM_SHOT[R.loadout[1] + 1] or TRIPLE_7) end
+      traits_step(now)
+      fire_rate_step(st)
+      arm_mode_step(st)
       if rec_tanks.Active then tanks_step() end
-      if rec_hp.Active then hp_step(st) end
       if rec_give.Active then give_step() end
     end
     if rec_unlock.Active then unlock_step() end
     if rec_music.Active then music_step() end
-  end
-  if rec_traits.Active then
-    local t = traits_text()
-    if t ~= X.shown then rec_traits.Description, X.shown = t, t end
   end
   if rec_music.Active then
     local t = music_text()
     if t ~= music_shown then rec_music.Description, music_shown = t, t end
   end
 
-  if rec_main.Active and now &gt;= stream_due then
+  if now &gt;= stream_due then
     stream_due = now + 200
     write_stream(ok)
     rec_main.Description = status_text()
@@ -1306,118 +1283,118 @@ local function tick()
 end
 timer.OnTimer = function() local ok, err = pcall(tick); if not ok then print("Vile Randomizer: " .. tostring(err)) end end
 
-local function update_timer()
-  if any_active() then
-    last_tick = nil
-    timer.Enabled = true
-  else
-    timer.Enabled = false
-  end
+local function guarded(f) local ok, err = pcall(f); if not ok then print("Vile Randomizer: " .. tostring(err)) end end
+
+local function later(f)                    -- not inside a record's own handler: f may open a window or untick it
+  local t = createTimer(nil, false)
+  t.Interval = 10
+  t.OnTimer = function(s) s.Enabled = false; guarded(f) end
+  t.Enabled = true
 end
+
+local function music_start()
+  M.iso_tried, M.unsafe, M.swap, M.msg, music_shown = nil, nil, nil, "", nil   -- search the ISO again
+  later(function() if rec_main.Active and rec_music.Active then ask_iso() end end)
+end
+
+local function music_stop()                -- slot 0 gets the game's own theme back (heard from the next music restart)
+  if M.swap then guarded(function() if connected() then music_restore() end end) end
+  M.swap = nil
+end
+
+local want = {}                             -- record ID -&gt; ticked by the player or by default
 
 rec_main.OnActivate = function(mr, before)
   if before then return true end
+  want[1] = true
   math.randomseed(os.time())
   R.loadout, R.remaining, R.was_in_stage = nil, interval_ms, false
   R.homesick, R.rolled_shoulder, R.combo_held = 0, nil, true
   tracker.raw, tracker.held, tracker.in_stage = nil, 0, false
-  update_timer()
+  X.on, X.next, X.bad = true, 0, false
+  if rec_music.Active then music_start() end
+  last_tick = nil
+  timer.Enabled = true
   write_stream(true)
   return true
 end
 
 rec_main.OnDeactivate = function(mr, before)
   if before then return true end
-  -- the armor gets its Triple 7 back (the patched code stays; with 0x27 it acts like the original)
-  if ARMOR_VULCAN then pcall(function() if connected() then armor_sync(TRIPLE_7) end end) end
-  update_timer()
+  want[1] = nil
+  timer.Enabled = false
+  X.on = false
+  guarded(function()
+    if not connected() then return end
+    tables_put(ATTR.vanilla)
+    arm_mode_step(rd8(A.STATE))
+    -- the armor gets its Triple 7 back (the patched code stays; with 0x27 it acts like the original)
+    if ARMOR_VULCAN then armor_sync(TRIPLE_7) end
+  end)
+  music_stop()
   write_stream(false)
   rec_main.Description = OFF_TEXT
+  rec_music.Description = music_text()
   return true
 end
 
-rec_traits.OnActivate = function(mr, before)
-  if before then return true end
-  math.randomseed(os.time() * 1000 + getTickCount() % 1000)
-  X.set = ATTR.new(X.want or math.random(1, ATTR.MAX_CODE))
-  X.want, X.next, X.bad, X.shown = nil, 0, false, nil
-  update_timer()
-  return true
-end
-
-rec_traits.OnDeactivate = function(mr, before)
-  if before then return true end
-  X.set, X.shown = nil, nil
-  local ok, err = pcall(function()
-    if connected() then tables_put(ATTR.vanilla); arm_mode_step(rd8(A.STATE)) end
-  end)
-  if not ok then print("Vile Randomizer: " .. tostring(err)) end
-  update_timer()
-  rec_traits.Description = traits_text()
-  return true
-end
-
--- Tick = ask for a run code, switch the traits on with it, untick itself.
+-- Tick = ask for a run code (left empty = a new random set), then untick itself. Works with the main row on or off.
 rec_code.OnActivate = function(mr, before)
   if before then return true end
-  local n = tonumber(inputQuery("Vile Randomizer", "Run code (1-" .. ATTR.MAX_CODE .. "):", "") or "")
-  if n and n % 1 == 0 and n &gt;= 1 and n &lt;= ATTR.MAX_CODE then
-    X.want = math.floor(n)
-    if rec_traits.Active then
-      local want = X.want
-      rec_traits.Active = false
-      X.want = want
-    end
-    rec_traits.Active = true
-  end
-  local t = createTimer(nil, false)       -- a record can't untick itself inside its own handler
-  t.Interval = 10
-  t.OnTimer = function(s) s.Enabled = false; rec_code.Active = false end
-  t.Enabled = true
+  local s = inputQuery("Vile Randomizer", "Run code (1-" .. ATTR.MAX_CODE .. "), or leave it empty for a new random set:", "")
+  local n, note = tonumber(s or ""), nil
+  if s and s:match("^%s*$") then new_set()
+  elseif n and n % 1 == 0 and n &gt;= 1 and n &lt;= ATTR.MAX_CODE then new_set(math.floor(n))
+  elseif s then note = "; not a run code: " .. s:sub(1, 20) end
+  rec_code.Description = code_text(note)
+  later(function() rec_code.Active = false end)
   return true
 end
 
 rec_music.OnActivate = function(mr, before)
   if before then return true end
-  M.iso_tried, M.unsafe, M.swap, M.msg, music_shown = nil, nil, nil, "", nil   -- search the ISO again
-  update_timer()
-  local t = createTimer(nil, false)       -- not inside the tick itself: a window may open
-  t.Interval = 10
-  t.OnTimer = function(s)
-    s.Enabled = false
-    local ok, err = pcall(function() if rec_music.Active then ask_iso() end end)
-    if not ok then print("Vile Randomizer: " .. tostring(err)) end
-  end
-  t.Enabled = true
+  want[5] = true
+  M.asked = nil
+  if X.on then music_start() end
   return true
 end
 
 rec_music.OnDeactivate = function(mr, before)
   if before then return true end
-  -- slot 0 gets the game's own theme back (heard from the next music restart)
-  if M.swap then
-    local ok, err = pcall(function() if connected() then music_restore() end end)
-    if not ok then print("Vile Randomizer: " .. tostring(err)) end
-  end
-  M.swap = nil
-  update_timer()
+  want[5] = nil
+  music_stop()
   rec_music.Description = music_text()
   return true
 end
 
-for _, r in ipairs({ rec_tanks, rec_hp, rec_give, rec_unlock }) do
-  r.OnActivate = function(mr, before) if not before then update_timer() end return true end
-  r.OnDeactivate = function(mr, before) if not before then update_timer() end return true end
+for _, r in ipairs({ rec_tanks, rec_unlock, rec_give }) do
+  r.OnActivate = function(mr, before) if not before then want[mr.ID] = true end return true end
+  r.OnDeactivate = function(mr, before) if not before then want[mr.ID] = nil end return true end
 end
 
 -- Keep the "psp" symbol (used by the monitor entries) registered whenever PPSSPP is attached.
 local attach_timer = createTimer(nil, true)
 attach_timer.Interval = 1000
-attach_timer.OnTimer = function() pcall(connected) end
+-- Attaching to a new process makes Cheat Engine 7.1 clear every tick without calling the handlers above:
+-- put back what was ticked (`want`, kept by the handlers), the main row last.
+local function tick_wanted()
+  for _, r in ipairs({ rec_music, rec_tanks, rec_unlock, rec_give, rec_main }) do
+    if want[r.ID] and not r.Active then r.Active = true end
+  end
+end
+local attached = nil
+attach_timer.OnTimer = function()
+  local opened = getOpenedProcessID() or 0
+  if opened ~= 0 and opened ~= attached then attached = opened; tick_wanted() end
+  pcall(connected)
+end
 
 rec_main.Description = OFF_TEXT
 rec_music.Description = music_text()
-rec_traits.Description = traits_text()
+new_set()
+rec_code.Description = code_text()
+for _, r in ipairs({ rec_music, rec_tanks, rec_unlock }) do want[r.ID] = true end   -- options that start ticked
+tick_wanted()
 getAutoAttachList().add("PPSSPPWindows64.exe")
 
 -- Tested with Cheat Engine 7.1 and 7.7. Older: say so, but don't block. (7.05: getCEVersion() is a float.)

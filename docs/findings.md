@@ -944,3 +944,22 @@ on the PC, or a missing game with a non-English path in the recent list. **Fix:*
 stage select after loading and after a game over; randomizer, traits; timer roll after ~30 s; X stage music in Fortress Tower; overlay file;
 tanks not touched in the stage: all pass. Not run on 1.20: CE 7.1, the Python tools, Ride Armor, PPSSPP's pause menu.
 v1.20's debugger has no savestate or speed commands and its screenshot failed, so the test reads the game's memory to find its way.
+
+### 2026-12-27: one main row with options (after beta2)
+User's design: the main row (Ctrl+A) now includes weapon traits + weaknesses; X stage music, refill and unlock (start ticked) and the item
+gift (starts unticked) are options under it and act only while it is on; the run code is the second row; "Keep HP full" removed from the table
+(`tools/hp_lock.py` stays). Ctrl+A off and on keeps the trait set; an empty run code box gives a new random one.
+
+**CE 7.1 clears every tick when it attaches to a new process and does not call OnDeactivate** (7.7 keeps them). So the script remembers what
+is ticked (`want`) and puts it back once per attached process, the main row last.
+
+| Real CE, hidden, writes from savestates | 7.7 JP | 7.7 US | 7.1 JP | 7.1 US |
+|---|---|---|---|---|
+| Ticks after opening the table and attaching | pass | pass | pass | pass |
+| Main row off: tanks, unlock bit, tables untouched | pass | pass | pass | pass |
+| Main row on through its hotkey object: refill, unlock, traits, X music in the stage, overlay file | pass | pass | pass | pass |
+| Off: original tables + Vile theme back; on again: same set | pass | pass | pass | pass |
+| Run code window: code (row off / on), empty, Cancel, nonsense | pass | pass | pass | pass |
+
+Test note: `cc_clear_select` (JP) holds the boosted boss damage of an earlier test; the table rightly reports unknown values there, so the test
+wrote the original damage first. Not tested in real CE: restarting PPSSPP with the table open (offline only), the item gift as an option row.
