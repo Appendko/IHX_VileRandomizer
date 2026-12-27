@@ -21,7 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ppsspp_client import PPSSPP  # noqa: E402
-from game_state import StateTracker  # noqa: E402
+from game_state import at_select  # noqa: E402
 from randomizer import check_game  # noqa: E402
 
 TANK_FULL = 0x20
@@ -33,19 +33,13 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description="Refill owned sub-tanks at stage select.")
     ap.add_argument("--duration", type=float, default=None, help="stop after N seconds")
     a = ap.parse_args(argv)
-    tracker = StateTracker()
     with PPSSPP() as pp:
         A = check_game(pp)   # address table (versions.py)
         print("Sub-tank refill on: owned tanks are filled at stage select. Ctrl+C to stop.")
         t0 = time.monotonic()
-        last_us = None
         try:
             while a.duration is None or time.monotonic() - t0 < a.duration:
-                us = pp.cpu_status()["us"]   # emulated time: a paused emulator doesn't count
-                dt = 0.0 if last_us is None else min(max(us - last_us, 0) / 1000, 200.0)
-                last_us = us
-                tracker.update(pp.read_u8(A.STATE), dt)
-                if tracker.at_select:
+                if at_select(pp, A):
                     tanks = pp.read(A.TANKS, 4)
                     full = bytes(t if t == NOT_OWNED else TANK_FULL for t in tanks)
                     if full != tanks:

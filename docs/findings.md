@@ -854,3 +854,65 @@ right after loading a save has it. The loadout timer still treats cutscenes as o
 | Real stage select after loading a save (state 0, JP) | `20 20 20 ff` |
 | Real game over (JP): 8, then 12 | filled 1.1 s after 12 appears, not before |
 | Unlock row ticked before the title, new-player system save (JP, US) | byte 0 → 1; New Game offers Vile; Vile's game starts |
+
+## 2026-12-27 — v0.7-beta1: no sub-tank refill between stages (tester report); fixed
+
+Report (v0.7-beta1, row always ticked): the tanks often weren't refilled, mostly between stages, also in the Sigma stages.
+
+**Cause:** the fix of 2026-12-25 allowed only state 0 and 12. After a **cleared stage** the stage select has state **9**, like a
+cutscene, so nothing was refilled there. That fix had only been checked after a game over and after loading a save.
+The same bug stopped the give-items row there. v0.6 refilled there (it acted on anything outside a stage).
+
+**Marker for the stage select / equip screen.** RAM 0x08950000-0x08A46000 compared: 15 dumps of stage select / equip screens (after a load, a
+cleared stage, a game over in Sigma Palace 1; X and Vile) and 37 others (play, pause, dying, dialogue, title, story cutscene).
+Size of music slot 0, `0x089F208C`, = `0x3C270` in all 15 and in none of the 37. US `0x089F270C`: same value at 4 stage
+selects / equip screens, other values in 3 stages. Now `at_select` is only this check, in the table and the Python tools.
+
+| Check (hidden, real CE 7.7 unless noted; tanks set to `06 00 00 ff`, row on) | Result |
+|---|---|
+| JP: Chill Penguin really beaten, stage select (state 9) | `20 20 20 ff` as soon as the menu music is loaded |
+| JP: game over in Sigma Palace 1, its stage select (state 12) | `20 20 20 ff` |
+| JP: highway boss beaten, Sigma cutscene (state 9, 23 s) | stays `06 00 00 ff` |
+| US: stage select after loading a save | `20 20 20 ff` |
+| JP, Python tools: in Palace 3 / at the stage select with state 9 | nothing / tanks filled, both items given |
+| Offline: ct/test_logic.lua, Python tests | all pass |
+
+Game over in Palace 1, 2 and 3: state 12 at the stage select, which shows the palaces.
+**More live checks the same day (hidden, real CE 7.7, bosses really beaten, row on):**
+
+| Check | Result |
+|---|---|
+| Sigma Palace 1 cleared (Bospider), JP and US | state 9, stage select with the palaces, `20 20 20 ff` once the menu music is loaded |
+| Last fight, US (Palace 3 from checkpoint 5; 4 skips the event and no boss comes) | state 3 → 7 (talk) → 3 for the whole fight, also after Zero fell → 9 with the ending film. Tanks not touched by the table |
+
+- So there is **no** state 9 between Zero and X: the cause assumed on 2026-12-25 for "tanks full after Zero" is wrong, and v0.6 should
+  not have refilled there either. Still unexplained. Seen: energy picked up at full HP fills the tanks by itself (`06` → `0a` → `0b`).
+- Other markers: 181 more bytes separate the stages from the stage select / equip screens, but the small ones also change in
+  cutscenes or on the title. `0x08A31CF6` = 2 at the stage select only (30 at the equip screen and in stages). None is better than the music size.
+  (Later the same day it was added as a second check, see below.)
+- Not tested: clearing Palace 2, the other Mavericks.
+
+**All main tracks (slot 0) in both ISOs, 2026-12-27:** 61 of the 69 packs are LINK archives; 17 different tracks, every one with its own
+size, identical in JP and US. `0x3C270` is in **one pack only (56)** and in no other sound slot, so the marker can't be confused with another track.
+The 8 packs that are not LINK archives weren't decoded.
+
+### 2026-12-27: second marker for the stage select (user's idea: refill if either one matches)
+The equip screen can only be reached through the stage select, so a marker for the stage select alone is enough.
+
+`0x08A31CF6` is not a flag: it is the **length of the last screen fade** in frames (u16). Written by the two fade functions
+`0x089213E4` (35 callers) and `0x0892150C` (33 callers), stores at `0x0892146C` and `0x08921568`. All 68 lengths read from the code:
+6, 10, 16, 20, 30, 32, 40, 45, 60, 120, and **2 in two calls only** (`0x088275C0`, `0x08827650`), both in the stage select's function
+`0x08827328`. The one variable length (`0x088201C0`) is 30 in all three calls. Leaving the stage select sets 30 before the stage loads.
+
+| Check (hidden) | Result |
+|---|---|
+| Loaded: 30 JP and 6 US savestates outside the stage select | never 2 (30, once 6) |
+| Stage select after a load, a cleared stage, a game over (JP, US) | 2 |
+| Highway boss + 18 s of its cutscene, Chill Penguin, whole last fight + start of the ending (JP, polled) | 30 (60 once in the Penguin fight), 2 only at the stage select |
+| Real CE 7.7, JP and US: stage select with the music size overwritten (`0xC6590`) | tanks filled (fade alone is enough) |
+| Same, equip screen: music right / overwritten | filled / not touched |
+| Same, in a stage | not touched |
+| Real CE 7.7, JP: Chill Penguin really beaten | filled at the stage select |
+| ct/test_logic.lua, 31 Python tests | all pass |
+
+Not checked: the callers in the US code (only the values, live). A Palace 1 run without CE (50 s) did not beat the boss, so it shows nothing about the clear.

@@ -20,6 +20,8 @@ JP_ADDR = dict(
     SAVE_LOADOUT=0x08A271B7, # u8 x3 arm/shoulder/leg, save copy (read at stage start/respawn)
     PAD_HELD=0x08A31870,     # u32 buttons held (PSP bits)
     UNLOCKS=0x08A31D00,      # u8 system data: bit 0 = Vile mode can be chosen in New Game
+    SND_SIZE=0x089F208C,     # u32 size of the music that is loaded (stage theme; game_state.at_select)
+    FADE_LEN=0x08A31CF6,     # u16 length of the last screen fade in frames (2 = stage select only)
     HUD_EN_LEN=0x08A31D82,   # u16 HUD energy bar length (drawing only)
     TANKS_PAUSE=0x08A32262,  # u8 x4 pause-menu working copy of the sub-tanks
     ACTION=0x08A32345,       # u8 Vile's action

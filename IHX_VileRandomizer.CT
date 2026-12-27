@@ -266,6 +266,7 @@ local JP = {                 -- PSP addresses, JP version
   SND_OFF      = 0x089F1C60, -- u32[128] offset of each sound in the bank (ptr = base + offset)
   SND_PTR      = 0x089F1E8C, -- u32[128] sound pointers, slot 0 = stage theme
   SND_SIZE     = 0x089F208C, -- u32[128] sizes
+  FADE_LEN     = 0x08A31CF6, -- u16 length of the last screen fade in frames (2 = stage select only)
 }
 local BANK_BASE = 0x089B50D8  -- {u32 base, u32}[mode*16 + stage]; US + 0x670 (not 0x680)
 -- Ride Armor vulcan (code, JP addresses; US + 0x714). The game loads its shot type as a
@@ -298,7 +299,9 @@ use_version(VERSIONS["ULJM05043_1.02"])
 local PAD_COMBO = 0x0300     -- L + R: unassigned in the game's default key config
 local QUICK_HOMESICK = 11    -- shoulder #11
 local ACT_LEG_FIRING = 0x1A  -- a flamethrower stays here while its flame lasts
-local ST_MENU, ST_READY, ST_PLAY, ST_12 = 0, 2, 3, 12
+local ST_READY, ST_PLAY, ST_12 = 2, 3, 12
+local MENU_MUSIC_SIZE = 0x3C270   -- size of the music that is loaded at the stage select / equip screen
+local SELECT_FADE = 2             -- only the stage select uses a fade this short
 local IN_STAGE_RAW = { [2]=true, [3]=true, [5]=true, [7]=true, [8]=true, [12]=true }
 local HELD_12_MS = 1000      -- state 12 held this long = stage select / equip screen (short = respawn)
 local TANK_FULL, NOT_OWNED = 0x20, 0xFF
@@ -410,9 +413,13 @@ local function tracker_update(raw, dt)
     tracker.in_stage = IN_STAGE_RAW[raw] == true
   end
 end
--- Really at the stage select / equip screen. "Not in_stage" is not enough to give anything: a cutscene can
--- play in the middle of a fight. After loading a save the stage select has state 0, later 12.
-local function at_select() return (tracker.raw == ST_12 or tracker.raw == ST_MENU) and tracker.held &gt;= HELD_12_MS end
+-- Really at the stage select / equip screen: its music is the one loaded, or the last screen fade was the stage
+-- select's own. Either one is enough, so nothing is missed if one fails. The state byte can't tell: there it is
+-- 0 after loading a save, 9 after clearing a stage (like in cutscenes) and 12 after a game over (like on the title).
+local function at_select()
+  local fade = rd(A.FADE_LEN, 2)
+  return u32(readInteger(base + A.SND_SIZE) or 0) == MENU_MUSIC_SIZE or (fade ~= nil and fade[1] == SELECT_FADE and fade[2] == 0)
+end
 
 ---------------------------------------------------------------- randomizer (tools/randomizer.py)
 local interval_ms = INTERVAL_S * 1000

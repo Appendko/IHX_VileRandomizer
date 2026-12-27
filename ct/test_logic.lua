@@ -115,6 +115,10 @@ local function check(cond, msg) print((cond and "PASS " or "FAIL ") .. msg); if 
 set8(0x08A271D0, 3); writeBytes(p(0x08A3267A), { 0, 0, 0 }); writeBytes(p(0x08A271B7), { 0, 0, 0 })
 set8(0x08A32680, 8); writeBytes(p(0x08A271AC), { 6, 0, 0, 0xFF }); writeInteger(p(0x08A3262C), 32); set8(0x08A3267F, 32)
 
+-- music loaded (size of slot 0): the stage select / equip screen has its own
+local function music(menu) writeInteger(p(0x089F208C), menu and 0x3C270 or 0xC6590) end
+music(false)
+
 -- Ride Armor code (original words)
 local function armor_init(sh)
   writeInteger(p(0x08942CC0 + sh), 0); writeInteger(p(0x08942CF8 + sh), 0x34040006)
@@ -178,8 +182,11 @@ check(hex(get(0x08A271AC, 4)) == "06 00 00 ff", "respawn: tanks untouched")
 
 -- game over -> stage select (12 held 3 s): tanks refilled, owned only
 set8(0x08A271D0, 8); run(4); set8(0x08A271D0, 12); run(3)
+check(hex(get(0x08A271AC, 4)) == "06 00 00 ff", "title after a game over (also 12): tanks untouched")
+music(true); run(0.1)
 check(hex(get(0x08A271AC, 4)) == "20 20 20 ff", "stage select: owned tanks filled, not-owned kept")
 -- next stage: 12 -> 2 -> 3: fresh roll
+music(false)
 set8(0x08A271D0, 2); run(0.1)
 local third = get(0x08A3267A, 3)
 check(hex(third) ~= hex(second), "new stage: fresh roll " .. hex(third))
@@ -251,14 +258,26 @@ check(readInteger(p(0x08A3262C)) == 16, "HP lock stops at HP max 16 (new run)")
 writeInteger(p(0x08A3262C), 0); run(0.1)
 check(readInteger(p(0x08A3262C)) == 0, "HP lock leaves a death alone")
 
--- cutscene inside a fight (9; tester report 2026-12-25: tanks full after Zero, before X): no refill
+-- story cutscene (9): no refill
 set8(0x08A271D0, 3); writeBytes(p(0x08A271AC), { 6, 0, 0, 0xFF }); run(1)
 set8(0x08A271D0, 9); run(20); check(hex(get(0x08A271AC, 4)) == "06 00 00 ff", "cutscene: tanks untouched")
-set8(0x08A271D0, 12); run(3)
-check(hex(get(0x08A271AC, 4)) == "20 20 20 ff", "cutscene, then stage select: tanks filled")
-writeBytes(p(0x08A271AC), { 6, 0, 0, 0xFF }); set8(0x08A271D0, 0); run(0.5)
-check(hex(get(0x08A271AC, 4)) == "06 00 00 ff", "state 0 for a moment: tanks untouched")
-run(1); check(hex(get(0x08A271AC, 4)) == "20 20 20 ff", "stage select after loading a save (0): tanks filled")
+-- the real stage select has state 9 after clearing a stage, 0 after loading a save, 12 after a game over (11 seen in X mode)
+for _, st in ipairs({ 9, 0, 12, 11 }) do
+  music(false); writeBytes(p(0x08A271AC), { 6, 0, 0, 0xFF }); set8(0x08A271D0, st); run(3)
+  check(hex(get(0x08A271AC, 4)) == "06 00 00 ff", "state " .. st .. " without the menu music: tanks untouched")
+  music(true); run(0.1)
+  check(hex(get(0x08A271AC, 4)) == "20 20 20 ff", "stage select with state " .. st .. ": tanks filled")
+end
+music(false)
+-- the stage select's own screen fade (2 frames) is enough too; no other fade length is
+local function fade(n) writeBytes(p(0x08A31CF6), { n & 0xFF, n >> 8 }) end
+for _, n in ipairs({ 1, 6, 30, 60, 0x102 }) do
+  writeBytes(p(0x08A271AC), { 6, 0, 0, 0xFF }); fade(n); run(1)
+  check(hex(get(0x08A271AC, 4)) == "06 00 00 ff", "fade " .. n .. ", no menu music: tanks untouched")
+end
+fade(2); run(0.1)
+check(hex(get(0x08A271AC, 4)) == "20 20 20 ff", "stage select's fade, no menu music: tanks filled")
+fade(30)
 
 -- give items: nothing in a stage; at stage select: Spark life-up bit + Kuwanger sub-tank, once
 activate(records[4])
@@ -266,11 +285,12 @@ set8(0x08A271D0, 3); writeBytes(p(0x08A271B4), { 0x02, 0x04 }); writeBytes(p(0x0
 check(hex(get(0x08A271B4, 2)) == "02 04" and hex(get(0x08A271AC, 4)) == "20 ff ff ff", "give items: nothing given in a stage")
 set8(0x08A271D0, 9); run(5)
 check(hex(get(0x08A271B4, 2)) == "02 04" and hex(get(0x08A271AC, 4)) == "20 ff ff ff", "give items: nothing given in a cutscene")
-set8(0x08A271D0, 12); run(3)
+music(true); run(0.1)
 check(hex(get(0x08A271B4, 2)) == "82 0c", "give items: Spark life-up + Kuwanger sub-tank bits " .. hex(get(0x08A271B4, 2)))
 check(hex(get(0x08A271AC, 4)) == "20 20 ff ff", "give items: next free sub-tank slot filled " .. hex(get(0x08A271AC, 4)))
 run(3)
 check(hex(get(0x08A271AC, 4)) == "20 20 ff ff", "give items: only once")
+music(false)
 
 -- stream file
 local f = io.open(tmpdir .. "\\fake\\overlay\\vile_stream.js"); local s = f and f:read("a"); if f then f:close() end

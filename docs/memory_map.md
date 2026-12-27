@@ -39,8 +39,15 @@ Read by the stage-start code through the getter `0x088211E8(base, slot)` (sectio
 | 5 | paused | In-game pause menu (Start) |
 | 7 | in-stage dialogue | Text boxes, e.g. after defeating the intro boss and Zero's scene |
 | 8 | dying | From HP 0 until the fade (~4 s) |
-| 9 | between-stage cutscene | Story scene after a boss (Sigma talk); then 2 → 3 in the next stage |
-| 12 | respawn step **or** stage select / equip screen | Respawn: held ~0.05 s, then 2. Stage select / equip screen: held as long as you stay there. Tell them apart by hold time (tools/game_state.py uses ≥ 1 s) |
+| 9 | after a cleared stage | Story scene after a boss (Sigma talk) **and the stage select / equip screen that follows a cleared stage** (2026-12-27) |
+| 11 | stage select | Seen once: X mode, US |
+| 12 | respawn step **or** after a game over | Respawn: held ~0.05 s, then 2. After a game over: held at the stage select / equip screen, or at the title (game over in Central Highway). Tell them apart by hold time (tools/game_state.py uses ≥ 1 s) |
+
+**Stage select / equip screen:** no state value means it. Use the size of the loaded music instead: u32 `0x089F208C`
+(US `0x089F270C`) = **`0x3C270`** there and nowhere else (findings.md, 2026-12-27; `game_state.at_select`).
+Second marker, stage select only (not the equip screen): u16 `0x08A31CF6` (US `0x08A32376`) = **2**. It is the length in frames
+of the last screen fade (fade object `0x08A31CE0`, countdown at +0x14, length at +0x16). Only the stage select's code uses 2.
+The tools and the table act if **either** matches.
 
 PPSSPP's own pause (Esc menu or debugger) does **not** change this byte; detect it with
 `cpu.status` emulated time instead (docs/findings.md, 2026-12-20).
@@ -199,7 +206,8 @@ scene (equip screen, stage), cleared and refilled at each scene load. Verified 2
 | `0x089F208C` (+0x42C) `[128]` | u32 | **Size** of sound *i* | slot 0 = 0xC6590 = the sub-file size |
 | `0x089F1E77` (+0x217) | u8 | **Mode: 0 = X, 1 = Vile** (row of the base table) | Stage survey 2026-12-21: 0 on all 9 X stages, 1 on all 9 Vile stages |
 | `0x089F1E60` (+0x200) | u32 | Bank cursor while loading (next free offset, 0x100-aligned) | `0x08924018..0x08924040` |
-| `0x08A271CC` | u8 | **Stage number** (save struct +0x24): 0 Central Highway, 1 Abandoned Missile Base, 2 Recon Base Ruins, 3 New-type Airport, 4 Subterranean Base, 5 Energy Mine Ruins, 6 Fortress Tower, 7 Prototype Weapons Plant, 8 Electromagnetic Power Plant, **13 Prototype Weapons Plant, frozen lava** (entered after beating Chill Penguin in the same session, even on a cleared save; a savestate from before the fight gives 7 again). **9, 10, 11 = Sigma fortress stages 1, 2, 3** (Vile mode loads packs 60, 62, 64; X packs 59, 61, 63 hold the same theme, so nothing to swap). 14, 15 have bank-table rows, not identified (12: see the end of this cell). Mandrill's stage stays 8 after Storm Eagle is beaten (no variant). Boss per stage (entered live 2026-12-22): 1 Chill Penguin, 2 Sting Chameleon, 3 Storm Eagle, 7/13 Flame Mammoth, 8 Spark Mandrill; 4/5/6 by stage name (Launch Octopus / Armored Armadillo / Boomerang Kuwanger). 12 is probably Sigma stage 4 (its bank row sits with 9–11, and pack 65 is the only fortress pack without an X/Vile pair), not entered yet. Same in both modes. Next byte `0x08A271CD` = 0 on all stage starts (section?) | Stage survey: picks the pack (table below) and the bank base |
+| `0x08A271CD` | u8 | **Checkpoint number** in the stage (0 = start). Write it, then die: respawn at that checkpoint. The position itself (f32 x, y at `0x08A271C0`) is set by the stage script (`03` + i32 x·1000, y·1000; all stages at `0x089BC8A8..0x089C7620`) | Palace 3: 1–5 tried live, 4 = room before the last fight |
+| `0x08A271CC` | u8 | **Stage number** (save struct +0x24): 0 Central Highway, 1 Abandoned Missile Base, 2 Recon Base Ruins, 3 New-type Airport, 4 Subterranean Base, 5 Energy Mine Ruins, 6 Fortress Tower, 7 Prototype Weapons Plant, 8 Electromagnetic Power Plant, **13 Prototype Weapons Plant, frozen lava** (entered after beating Chill Penguin in the same session, even on a cleared save; a savestate from before the fight gives 7 again). **9, 10, 11 = Sigma fortress stages 1, 2, 3** (Vile mode loads packs 60, 62, 64; X packs 59, 61, 63 hold the same theme, so nothing to swap). 14, 15 have bank-table rows, not identified (12: see the end of this cell). Mandrill's stage stays 8 after Storm Eagle is beaten (no variant). Boss per stage (entered live 2026-12-22): 1 Chill Penguin, 2 Sting Chameleon, 3 Storm Eagle, 7/13 Flame Mammoth, 8 Spark Mandrill; 4/5/6 by stage name (Launch Octopus / Armored Armadillo / Boomerang Kuwanger). 12 is probably Sigma stage 4 (its bank row sits with 9–11, and pack 65 is the only fortress pack without an X/Vile pair), not entered yet. Same in both modes. Stage select writes it at `0x08827B60`; change a0 there to enter any stage (9–12 entered this way) | Stage survey: picks the pack (table below) and the bank base |
 | `0x089B50D8` | {u32 base, u32 ?}[16 per row] | Bank base per (row, stage): `0x09C70000`, `0x09C80000`, `0x09D00000`, `0x09CA8000`, … | Vile entry-18 stage = 0x09C70000, X airport = 0x09C80000 (SetData buf) |
 
 | Code | What |

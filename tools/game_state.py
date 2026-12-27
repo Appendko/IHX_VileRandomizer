@@ -3,14 +3,16 @@
 JP 0x08A271D0 / US 0x08A27850 (u8; versions.py STATE), see docs/memory_map.md:
   0  menu (seen after loading a save from the title)   2  READY intro    3  playing
   5  paused (pause menu)   7  in-stage dialogue   8  dying   9  between-stage cutscene
-  12 respawn step (about 0.05 s) OR stage select / equip screen (held)
+  12 respawn step (about 0.05 s) OR stage select / equip screen / title after a game over (held)
+  The stage select has no value of its own: 0 after loading a save, 9 after a cleared stage, 12 after
+  a game over. Use at_select() for it.
 The two meanings of 12 are told apart by how long the value is held.
 """
 from __future__ import annotations
 
 STATE = 0x08A271D0   # JP; the tools use versions.py (STATE) instead
 
-ST_MENU, ST_READY, ST_PLAY, ST_PAUSE, ST_DIALOGUE, ST_DYING, ST_CUTSCENE, ST_12 = 0, 2, 3, 5, 7, 8, 9, 12
+ST_READY, ST_PLAY, ST_PAUSE, ST_DIALOGUE, ST_DYING, ST_CUTSCENE, ST_12 = 2, 3, 5, 7, 8, 9, 12
 STATE_NAMES = {0: "menu", 2: "ready", 3: "playing", 5: "paused", 7: "dialogue", 8: "dying",
                9: "cutscene", 12: "respawn/stage select"}
 IN_STAGE_RAW = {ST_READY, ST_PLAY, ST_PAUSE, ST_DIALOGUE, ST_DYING, ST_12}
@@ -21,6 +23,17 @@ def state_name(st: int | None) -> str:
     return STATE_NAMES.get(st, f"unknown({st})")
 
 
+MENU_MUSIC_SIZE = 0x3C270   # size of the music that is loaded at the stage select / equip screen
+SELECT_FADE = 2             # only the stage select uses a screen fade this short (frames)
+
+
+def at_select(pp, A) -> bool:
+    """Really at the stage select / equip screen: its music is the one loaded, or the last screen fade was
+    the stage select's own (JP and US). Either one is enough. `not in_stage` is also true in story cutscenes,
+    so don't give anything on that."""
+    return pp.read_u32(A.SND_SIZE) == MENU_MUSIC_SIZE or pp.read_u16(A.FADE_LEN) == SELECT_FADE
+
+
 class StateTracker:
     """Feed it the raw state byte and the elapsed time; it tells whether Vile is in a stage."""
 
@@ -28,13 +41,6 @@ class StateTracker:
         self.raw: int | None = None
         self.held_ms = 0.0
         self.in_stage = False
-
-    @property
-    def at_select(self) -> bool:
-        """Really at the stage select / equip screen. `not in_stage` is also true in cutscenes,
-        which can play in the middle of a fight, so don't give anything on that alone.
-        After loading a save the stage select has state 0, later 12."""
-        return self.raw in (ST_MENU, ST_12) and self.held_ms >= HELD_12_MS
 
     def update(self, raw: int, dt_ms: float) -> None:
         if raw != self.raw:
