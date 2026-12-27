@@ -938,4 +938,9 @@ on the PC, or a missing game with a non-English path in the recent list. **Fix:*
 
 **PPSSPP:** the table needs three window messages. From the source of each release: base pointer `0xB118` since v1.14, emulation state
 `0xB119` since v1.16, game ID `0xB11A` since **v1.20** (added 2025-10-25; not in v1.19.3), all still in v2.0.2. On older versions the row says
-"no game running". Only v2.0.1 was run.
+"no game running". v2.0.1 and v1.20 were run.
+
+**PPSSPP v1.20 (official x64 zip), real CE 7.7, hidden, JP and US, from boot with the game's own save:** the table connects; refill at the
+stage select after loading and after a game over; randomizer, traits; timer roll after ~30 s; X stage music in Fortress Tower; overlay file;
+tanks not touched in the stage: all pass. Not run on 1.20: CE 7.1, the Python tools, Ride Armor, PPSSPP's pause menu.
+v1.20's debugger has no savestate or speed commands and its screenshot failed, so the test reads the game's memory to find its way.
