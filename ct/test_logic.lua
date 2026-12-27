@@ -57,7 +57,14 @@ function getAutoAttachList() return { add = function() end } end
 function ansiToUtf8(s) return s end
 function utf8ToAnsi(s) return s end
 local stream_files = {}                         -- UTF-8 path -> real path
+local stream_missing = {}                       -- missing files that were opened: fatal in Cheat Engine 7.1
+function getFileList(dir, name, sub)
+  assert(sub == false)
+  for path in pairs(stream_files) do if path:gsub("/", "\\") == dir .. name then return { path } end end
+  return {}
+end
 function createFileStream(path)                 -- like Cheat Engine's: opens what io.open can't
+  if not stream_files[path] then stream_missing[#stream_missing + 1] = path end
   local f = assert(io.open(assert(stream_files[path], "no such file"), "rb"))
   local size = f:seek("end")
   return setmetatable({ destroy = function() f:close() end,
@@ -540,6 +547,9 @@ check(retick() and dialogs == 1 and area_is(t31), "music: the right file chosen"
 dialog_answer = nil
 check(retick() and dialogs == 0, "music: the chosen file is remembered at the next tick")
 run(0.2)
+new_session()
+recent("D:/桌面/沒有.iso")
+check(not retick() and #stream_missing == 0, "music: no missing file is opened (an error in Cheat Engine 7.1): " .. table.concat(stream_missing, " "))
 new_session()
 recent("D:/桌面/洛克人.iso"); stream_files["D:/桌面/洛克人.iso"] = JPISO
 check(retick() and dialogs == 0 and area_is(t31) and records[5].Description:find("洛克人") ~= nil,

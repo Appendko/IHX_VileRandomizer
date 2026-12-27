@@ -10,7 +10,8 @@ It is the Vile-mode follow-up to the
 [Mega Man 11 Weapon Randomizer](https://github.com/Appendko/RM11_WeaponRandomizer) and uses the
 same overlay protocol.
 
-Tested with PPSSPP v2.0.1 (64-bit) and Cheat Engine 7.7 (recommended) and 7.1. The table and the tools detect which
+Tested with PPSSPP v2.0.1 (64-bit) and Cheat Engine 7.7 (recommended) and 7.1. The table needs **PPSSPP 1.20 or newer**
+(older versions can't tell it which game is running; 1.20 itself is not tested). The table and the tools detect which
 of the two versions is running. Other releases (e.g. European) use different addresses and are
 **not supported**: the table checks the game ID and refuses to write to anything else.
 

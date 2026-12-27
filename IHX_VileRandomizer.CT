@@ -919,6 +919,10 @@ local function file_open(path)                    -- { read(pos, n), size(), clo
              close = function() f:close() end }
   end
   if not path:find("[\128-\255]") then return nil end
+  -- Look before opening: a missing file is an error that pcall can't catch in Cheat Engine 7.1 (no fileExists there)
+  local dir, name = path:gsub("/", "\\"):match("^(.*\\)([^\\]+)$")
+  local found = dir and getFileList(dir, name, false)
+  if not found or #found == 0 then return nil end
   local ok, s = pcall(createFileStream, path, 0x40)      -- read only, others may use the file
   if not ok or not s then return nil end
   return { read = function(pos, n)

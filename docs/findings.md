@@ -916,3 +916,26 @@ The equip screen can only be reached through the stage select, so a marker for t
 | ct/test_logic.lua, 31 Python tests | all pass |
 
 Not checked: the callers in the US code (only the values, live). A Palace 1 run without CE (50 s) did not beat the boss, so it shows nothing about the clear.
+
+### 2026-12-27: Cheat Engine 7.1 with the beta2 table; oldest PPSSPP version
+**Bug found (since beta1):** on 7.1, X stage music never started; the row stayed on "waiting for a Vile stage". The table looks for
+ppsspp.ini in OneDrive's Documents under translated names (`文件`, `文档`, `ドキュメント`), and opens such paths with `createFileStream`.
+If the file is missing, 7.7's error is caught by `pcall`; **7.1's is not** ("Unable to open file"), so the search stopped. It needs OneDrive
+on the PC, or a missing game with a non-English path in the recent list. **Fix:** look with `getFileList` first (7.1 has no `fileExists`).
+
+| Real CE 7.1, hidden, final code unless noted | Result |
+|---|---|
+| Refill, five cases of the table above, JP and US (code before this fix) | pass |
+| Chill Penguin really beaten, JP (before this fix) | tanks filled at the stage select |
+| Unlock row on a new-player system save, JP (before this fix) | pass: New Game offers Vile |
+| X stage music JP: PPSSPP, table and game in `桌面`; overlay file | pass |
+| "Choose your .iso": cancel, choose `洛克人.iso`, tick again | pass |
+| JP: randomizer + traits + music, 1 death, 1 game over, 2 entries | pass |
+| US: music in Fortress Tower (stage 6), randomizer, unlock bit | pass |
+| 7.7 again: music + overlay in `桌面`, refill JP | pass |
+
+7.1 shows one notice with OK at start, before it loads the table. Not tested on 7.1: Ride Armor, L + R, item gift, HP lock.
+
+**PPSSPP:** the table needs three window messages. From the source of each release: base pointer `0xB118` since v1.14, emulation state
+`0xB119` since v1.16, game ID `0xB11A` since **v1.20** (added 2025-10-25; not in v1.19.3), all still in v2.0.2. On older versions the row says
+"no game running". Only v2.0.1 was run.
